@@ -1,0 +1,49 @@
+# QuickKart development guide
+
+Start with the [two local workflows](../README.md). Run Docker commands from the repository root and npm commands from `backend/`. The local stack uses MongoDB 8.0, Redis 7.4 and Node 26.15.1. The host and container API share one database. Stop one API before switching to the other on the same port.
+
+## Environment
+
+Host scripts read `backend/.env` when present. Existing shell variables take precedence. Use [the example](../backend/.env.example) for host settings. Compose supplies its own values and excludes local environment files from the image. All seven keys must be present. Zod validates them before starting clients.
+
+| Setting | Host example | Purpose |
+|---|---|---|
+| NODE_ENV | development | development, test or production. Development uses pino-pretty. Other modes emit JSON. |
+| PORT | 3000 | TCP port 1–65535 |
+| API_VERSION | v1 | Prefix for versioned endpoints, e.g. `/api/v1/health` |
+| MONGODB_URI | `mongodb://127.0.0.1:27019/quickkart?replicaSet=rs0&directConnection=true` | Required database with a writable replica-set primary |
+| REDIS_URL | `redis://127.0.0.1:6381` | HTTP client address, also accepts rediss |
+| LOG_LEVEL | info | trace, debug, info, warn, error or fatal |
+| CORS_ORIGINS | `http://localhost:5173` | Comma-separated exact HTTP(S) origins without paths or trailing slashes. Empty disables cross-origin access. |
+
+For a production-mode host check after `npm run build`, set `$env:NODE_ENV = 'production'` in PowerShell or `export NODE_ENV=production` in a POSIX shell. Run `npm start`. Open a new shell before returning to development. Real deployments must supply secrets privately and use authenticated, protected data services. Local Compose uses unauthenticated data services and loopback-only mappings. Its production-mode API demonstrates the runtime build. This stack is for local development only.
+
+## Network and storage
+
+- MongoDB advertises `mongo:27017` to other containers. The API container uses `mongodb://mongo:27017/quickkart?replicaSet=rs0` and `redis://redis:6379`. The host cannot use Compose DNS. [MongoDB direct connection guidance](https://www.mongodb.com/docs/manual/reference/connection-string-options/) explains the host's single exposed member. Preserve the replica-set parameter. Avoid direct mode in a production multi-member deployment.
+- The first MongoDB health probe initializes only an unconfigured replica set. Later probes require a writable `rs0` primary. Compose [waits for that healthy dependency](https://docs.docker.com/compose/how-tos/startup-order/) before launching the API. Redis startup is optional for the API. A full `--wait` still checks all selected services.
+- The internal network carries project traffic. An additional project bridge enables loopback port publishing on Docker Desktop. Data lives in `quickkart_mongo-data` and `quickkart_redis-data`. Redis uses append-only persistence with one-second sync and no eviction. Never remove volumes to diagnose a connection issue.
+- Only the API container publishes port 3000 on loopback. When running Node directly, the server uses Node's default listen address. Use a trusted development network and local firewall.
+
+## Runtime decisions
+
+- One CommonJS package, Node16 module resolution and an ES2024 target keep tsx, Jest and compiled Node imports aligned. Production compiles only `src/`. The server owns startup and signals. Importing `createApp` has no network side effects.
+- MongoDB gets three bounded connection attempts and validates `hello` each time. Probes run in parallel with a 1.5-second deadline. Redis disables offline queuing, limits command retries and performs four reconnect attempts per burst. After exhaustion, the next readiness probe following a 30-second cooldown initiates another attempt. A future BullMQ worker needs a separate client.
+- Every HTTP request receives a new ID. The HTTP logger records method, path without query, status and duration. JSON bodies are limited to 64 KiB. Request headers and bodies are omitted. Fatal errors start one shutdown sequence. Allow eight seconds to drain HTTP traffic and fifteen seconds total before forced exit.
+- `npm run lint:fix` and `npm run format` edit files. Check-only scripts run in [backend CI](../.github/workflows/backend-ci.yml). npm overrides for glob and minimatch keep transitive Jest tooling on patched versions. Recheck them when upgrading Jest and rerun coverage.
+- `npm run test:unit` has no dependency on Docker. Full Jest and integration runs enable Node VM modules so the MongoDB driver can dynamically import the OS module in Jest. Node may emit an experimental warning. Production runs without this flag.
+- Integration tests use a fixed loopback URI for `quickkart_test`. They ignore the application's database URI. Each transaction test creates a uniquely named collection, verifies isolation and the external result, ends the session and drops only that collection. No application collections exist in this phase.
+
+## Troubleshooting
+
+| Symptom | Checks |
+|---|---|
+| Docker daemon unreachable | Start Docker Desktop with Linux containers and verify both client and server in `docker version`. |
+| API port conflict | Run `docker compose ps`. Stop the containerized API before using the host runner. For other projects occupying a data port, coordinate the loopback mapping, host settings and isolated test fixture. |
+| MongoDB unhealthy | Inspect `docker compose logs --tail 80 mongo` and `docker compose exec mongo mongosh --quiet --eval "rs.status()"`. Verify `rs0`, member `mongo:27017` and PRIMARY. Review an incompatible existing configuration before changing it. |
+| Host cannot select primary | Check the published port with `docker compose port mongo 27017`. Confirm the host URI includes both query parameters and a database. A standalone mongod cannot provide the required transactions. |
+| Readiness degraded | Check `docker compose exec redis redis-cli ping` for PONG and inspect `docker compose logs --tail 80 redis`. Check readiness again after the retry cooldown. |
+| Startup fails before listening | Review named configuration failures or database connection attempts in logs. Check the working directory, Node version and any inherited shell overrides. |
+| Windows watch or startup test reports EPERM | Confirm the terminal permits Node child processes. The watcher and startup test each launch a separate Node process. |
+
+Check [the API contract](API.md) for response fields and [testing](TESTING.md) for later acceptance work.

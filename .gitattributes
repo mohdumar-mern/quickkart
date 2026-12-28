@@ -1,0 +1,4 @@
+# Keep backend checkouts consistent with Prettier on Windows and Linux.
+backend/** text=auto eol=lf
+infrastructure/mongodb/*.js text eol=lf
+.github/workflows/*.yml text eol=lf

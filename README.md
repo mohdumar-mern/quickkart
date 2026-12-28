@@ -1,8 +1,8 @@
 # QuickKart
 
-**Under development · Phase 01 · Planning and technical documentation**
+**Under development · Phase 02 · Backend foundation and local infrastructure**
 
-QuickKart is a proposed flash-sale and inventory platform. The project will demonstrate how a backend can accept concurrent orders for limited stock, survive retries and recover reservations after interrupted background work. The application, development environment and benchmarks have yet to be implemented.
+QuickKart is a flash-sale and inventory platform under development. The Express foundation currently exposes health endpoints and connects to MongoDB and Redis. Real integration tests verify transaction commit and rollback. The customer workflow, admin features, worker, frontend and load benchmarks are planned.
 
 ## The problem
 
@@ -35,7 +35,52 @@ BullMQ will schedule expiration through Redis. A separate scan of pending orders
 | Deployment | Docker, Docker Compose, Nginx, GitHub Actions, future Linux VPS |
 | Documentation | Markdown, Mermaid, OpenAPI 3.1 |
 
-The [Node.js release schedule](https://raw.githubusercontent.com/nodejs/Release/main/schedule.json) places Node.js 26 in Active LTS for December 2026. Recheck the schedule and pin a supported patch when bootstrapping. There are no configured project commands yet.
+## Run locally
+
+Use Docker Desktop in Linux container mode or Docker Engine with modern Compose supporting `--wait` and optional dependencies. For host development use Node.js **26.15.1** from [.nvmrc](.nvmrc) and npm 11. Node 26 is the [active LTS line](https://raw.githubusercontent.com/nodejs/Release/main/schedule.json) selected for this phase. Commands below start in the repository root. Choose one API workflow at a time.
+
+### Full stack in Compose
+
+```sh
+docker compose config --quiet
+docker compose up -d --build --wait --wait-timeout 120
+docker compose ps
+```
+
+Open [liveness](http://127.0.0.1:3000/health) and [readiness](http://127.0.0.1:3000/health/ready). Compose supplies the local environment. No host Node installation or `.env` is required for this workflow. Use `docker compose stop` to stop the project while retaining data.
+
+### API on the host
+
+If the containerized API is running, stop it with `docker compose stop api` to free port 3000. From PowerShell, copy the sample only on first setup.
+
+```powershell
+docker compose up -d --wait --wait-timeout 120 mongo redis
+Set-Location backend
+npm ci
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+npm run dev
+```
+
+On Linux or macOS use `cd backend` and `cp -n .env.example .env` for those two PowerShell steps. The development runner watches TypeScript and uses readable logs. To exercise the production build, stop the watcher, run `npm run build` from `backend/`, set `NODE_ENV=production` in the shell and run `npm start`. The container starts the compiled server directly as a non-root user.
+
+### Checks and diagnostics
+
+Run these commands from `backend/` after `npm ci`. Unit tests run without services. Integration, combined and coverage runs require the two Compose data services.
+
+```sh
+npm run format:check
+npm run lint
+npm run typecheck
+npm run test:unit
+npm run build
+npm run test:integration
+npm test
+npm run test:coverage
+```
+
+`GET /health` returns 200 while the process is alive. `GET /health/ready` returns 200 with `ready` or `degraded` when only Redis is down. An unavailable MongoDB primary or shutdown produces 503 while the listener remains reachable. The default versioned aliases are `/api/v1/health` and `/api/v1/health/ready`.
+
+If startup stalls, check `docker version`, `docker compose ps` and `docker compose logs --tail 80 mongo redis api` from the root. The MongoDB host URI must use `127.0.0.1:27019` with `replicaSet=rs0&directConnection=true`. Verify election with `docker compose exec mongo mongosh --quiet --eval "db.hello().isWritablePrimary"`. See [development and troubleshooting](docs/DEVELOPMENT.md) for environment settings, recovery and design decisions.
 
 ## Documentation
 
@@ -48,5 +93,6 @@ The [Node.js release schedule](https://raw.githubusercontent.com/nodejs/Release/
 | [Database design](docs/DATABASE.md) | Collections, indexes and worked inventory example |
 | [REST API and OpenAPI draft](docs/API.md) | Routes, payloads, errors and replay behavior |
 | [Testing strategy](docs/TESTING.md) | Race tests, failure injection and reproducible workload |
+| [Development guide](docs/DEVELOPMENT.md) | Host and container networking, diagnostics and configuration |
 | [Three-day roadmap](docs/ROADMAP.md) | Priorities and implementation milestones |
 | [Agent instructions](AGENTS.md) | Repository conventions and verification expectations |

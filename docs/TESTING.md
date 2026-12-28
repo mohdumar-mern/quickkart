@@ -1,6 +1,12 @@
 # Testing and evidence plan
 
-**Status** — Planned checks only. No application tests or benchmarks have run. Counts below are acceptance targets or fixture inputs. No throughput or latency result is claimed.
+**Status** — Phase 02 foundation checks have run locally. The business scenarios and k6 workload below remain planned. No throughput or latency result is claimed.
+
+## Foundation checks
+
+From `backend/` run `npm run test:unit` for configuration, startup failure, HTTP responses, deadlines, log filtering and redaction. Start the [Compose data services](../README.md) before `npm run test:integration`. It verifies a writable rs0 primary and Redis using the actual readiness probes, then checks transaction commit and rollback in `quickkart_test`. Test collections are unique and cleaned up in finally blocks. Run `npm test` for both suites or `npm run test:coverage` for a local coverage report.
+
+Local outage verification also covered a Redis stop (200 degraded), a MongoDB stop (503 unavailable with healthy liveness), automatic recovery and a clean SIGTERM exit. Use an isolated QuickKart stack for these checks. Business indexes, workers and load fixtures do not exist yet.
 
 ## Test environments
 

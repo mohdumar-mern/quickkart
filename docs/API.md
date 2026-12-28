@@ -1,6 +1,14 @@
 # QuickKart REST API
 
-**Proposed v1 contract.** All paths below are relative to `/api/v1`. The embedded [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html) draft is intended for extraction once tooling is configured. Examples are illustrative.
+**Phase 02** implements the health endpoints. The remaining v1 operations are proposed. Paths in the operations table are relative to `/api/v1`. The embedded [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html) draft is intended for extraction once tooling is configured. Examples are illustrative.
+
+## Operational endpoints
+
+The public, unversioned `GET /health` and `GET /health/ready` endpoints also accept the configured API prefix. They require no request body. The process probe returns `alive` without touching dependencies. Readiness reports `ready` or `degraded` with HTTP 200. MongoDB failure or shutdown returns HTTP 503 with code `UNAVAILABLE` and the same diagnostic fields under `error.details` with status `unavailable`. The response includes a server-generated `X-Request-Id`.
+
+```json
+{"data":{"status":"ready","timestamp":"2026-12-28T16:00:00.000Z","uptimeSeconds":42,"dependencies":{"mongodb":{"status":"up","responseTimeMs":2},"redis":{"status":"up","responseTimeMs":1}}},"requestId":"req-health"}
+```
 
 ## Transport and identity
 
@@ -16,6 +24,8 @@ Each row specifies the successful response inside `data`. A dash indicates no re
 
 | Method and path | Access | JSON body | Success |
 |---|---|---|---|
+| GET /health | Public | — | 200 Liveness |
+| GET /health/ready | Public | — | 200 Readiness |
 | POST /auth/register | Public | email, password | 201 User |
 | POST /auth/login | Public | email, password | 200 Login |
 | POST /auth/refresh | Refresh cookie | — | 200 Login |
@@ -110,6 +120,8 @@ Use stable codes for client decisions. Messages are safe display text. Never inc
 | 409 | RESERVATION_EXISTS, ALREADY_PURCHASED | Pending or confirmed entitlement |
 | 409 | IDEMPOTENCY_CONFLICT | Committed key with different valid body |
 | 409 | ORDER_EXPIRED, ORDER_FINAL | Due or expired order, or incompatible terminal action |
+| 413 | PAYLOAD_TOO_LARGE | JSON request body exceeds 64 KiB |
+| 415 | UNSUPPORTED_ENCODING | Unsupported JSON charset or content encoding |
 | 429 | RATE_LIMITED | Request limit exceeded, respect Retry-After |
 | 500 | INTERNAL_ERROR | Unexpected fault or inventory invariant violation |
 | 503 | UNAVAILABLE, OUTCOME_UNKNOWN | Dependency unavailable or commit cannot be resolved |
@@ -125,6 +137,37 @@ openapi: 3.1.1
 info: {title: QuickKart, version: "1.0.0-draft"}
 servers: [{url: /api/v1}]
 paths:
+  /health:
+    get:
+      operationId: liveness
+      security: []
+      responses:
+        '200':
+          description: API process is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  requestId: {type: string}
+                  data: {$ref: '#/components/schemas/Liveness'}
+  /health/ready:
+    get:
+      operationId: readiness
+      security: []
+      responses:
+        '200':
+          description: Ready or operating without Redis
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  requestId: {type: string}
+                  data: {$ref: '#/components/schemas/Readiness'}
+        '503': {$ref: '#/components/responses/Failure'}
   /auth/register:
     post:
       operationId: register
@@ -504,6 +547,32 @@ components:
       description: Request failed with a documented error code
       content: {application/json: {schema: { $ref: '#/components/schemas/Failure' }}}
   schemas:
+    Liveness:
+      type: object
+      required: [status, timestamp, uptimeSeconds]
+      properties:
+        status: {const: alive}
+        timestamp: {$ref: '#/components/schemas/Date'}
+        uptimeSeconds: {type: integer, minimum: 0}
+    Probe:
+      type: object
+      required: [status, responseTimeMs]
+      properties:
+        status: {type: string, enum: [up, down]}
+        responseTimeMs: {type: integer, minimum: 0}
+    Readiness:
+      type: object
+      required: [status, timestamp, uptimeSeconds, dependencies]
+      properties:
+        status: {type: string, enum: [ready, degraded, unavailable]}
+        timestamp: {$ref: '#/components/schemas/Date'}
+        uptimeSeconds: {type: integer, minimum: 0}
+        dependencies:
+          type: object
+          required: [mongodb, redis]
+          properties:
+            mongodb: {$ref: '#/components/schemas/Probe'}
+            redis: {$ref: '#/components/schemas/Probe'}
     Id: {type: string, pattern: '^[0-9a-fA-F]{24}$'}
     NullableId: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
     Date: {type: string, format: date-time, pattern: 'Z$'}
@@ -672,6 +741,7 @@ components:
       properties:
         code: {type: string}
         message: {type: string}
+        details: {$ref: '#/components/schemas/Readiness'}
     Failure:
       type: object
       additionalProperties: false
