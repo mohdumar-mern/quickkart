@@ -1,0 +1,682 @@
+# QuickKart REST API
+
+**Proposed v1 contract.** All paths below are relative to `/api/v1`. The embedded [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html) draft is intended for extraction once tooling is configured. Examples are illustrative.
+
+## Transport and identity
+
+Send `Accept: application/json` and `Content-Type: application/json` for JSON bodies. Use HTTPS outside local development. Send `Authorization: Bearer <access JWT>` for CUSTOMER and ADMIN routes. Roles are exclusive. Public routes require no credentials. Owners are identified by the verified session, never by body fields.
+
+Login and refresh return an access token and set the `refresh` cookie with HttpOnly, Secure, SameSite=Strict and Path=/api/v1/auth. Keep access tokens in memory. The access lifetime is 15 minutes (`expiresIn` in seconds), subject to the live session's absolute seven-day deadline. For a local HTTP-only loopback setup, allow a development-only Secure flag exception. Require an exact allowed `Origin` on browser authentication POSTs and always require it for refresh and logout. Refresh rotates the cookie, logout clears it. A verified stale refresh revokes the session. Return `Cache-Control: no-store` on private responses and `X-Request-Id` on every response.
+
+Reject unknown fields and malformed identifiers. Wire IDs are 24 hex characters. Return UTC ISO 8601 dates with a Z suffix and integer INR paise. A nullable field is present with null. Map database `_id` to `id`. Omit hashes, internal revisions and search keys.
+
+## Operations
+
+Each row specifies the successful response inside `data`. A dash indicates no request body. Paths ending in `{id}` or containing it refer to the resource immediately preceding the parameter.
+
+| Method and path | Access | JSON body | Success |
+|---|---|---|---|
+| POST /auth/register | Public | email, password | 201 User |
+| POST /auth/login | Public | email, password | 200 Login |
+| POST /auth/refresh | Refresh cookie | — | 200 Login |
+| POST /auth/logout | Refresh cookie | — | 200 Logout |
+| GET /products | Public | — | 200 Product list |
+| GET /products/{id} | Public | — | 200 Product |
+| POST /products | ADMIN | sku, name, priceMinor | 201 Product |
+| PATCH /products/{id} | ADMIN | name and/or priceMinor | 200 Product |
+| POST /products/{id}/archive | ADMIN | — | 200 Product with archivedAt |
+| GET /inventory | ADMIN | — | 200 Bucket list |
+| POST /inventory/adjustments | ADMIN | productId, units, reason | 201 Movement |
+| GET /inventory/movements | ADMIN | — | 200 Movement list |
+| GET /sales | Public | — | 200 Sale list |
+| GET /sales/{id} | Public | — | 200 Sale |
+| POST /sales | ADMIN | productId, startsAt, endsAt, priceMinor, allocation | 201 Sale |
+| POST /orders | CUSTOMER | saleId, quantity | 201 Order |
+| GET /orders | CUSTOMER | — | 200 own Order list |
+| GET /orders/{id} | CUSTOMER | — | 200 own Order |
+| POST /orders/{id}/confirm | CUSTOMER | — | 200 Order, simulated payment only |
+| POST /orders/{id}/cancel | CUSTOMER | — | 200 Order |
+| GET /admin/orders | ADMIN | — | 200 Order list across customers |
+| GET /admin/stats | ADMIN | — | 200 Stats |
+
+### Lists and filters
+
+Every list accepts `page` (default 1) and `limit` (default 20, maximum 100). Apply filters before offset and limit. Fetch one extra row to compute `hasNext`. Break ties with ID in the same direction. Pages may shift between requests. Reject unsupported filters with 400.
+
+| List | Optional filters | Order |
+|---|---|---|
+| Products | `q` literal case-insensitive name prefix, `available` boolean | Normalized name ascending |
+| Inventory | `productId`, `saleId` | ID ascending |
+| Movements | `productId`, `saleId` | Newest first |
+| Sales | `productId`, `state` | Start ascending |
+| Orders, both views | `saleId`, `status` | Newest first |
+
+Public product reads exclude archived products. `available` on Product means at least one active sale has an available unit. Sale `available` is the raw bucket count, which may be positive outside the window. Historical sales remain readable. An order read reports committed status even if a due expiration is still awaiting processing. Use `expiresAt` for the countdown. Stats report all-time confirmed orders, units and gross paise.
+
+## Examples and retry contract
+
+A launch request uses `POST /api/v1/orders` with `Idempotency-Key: mug-launch-000001`. Require 16–128 letters, digits, underscores or hyphens. No other route requires this header.
+
+```json
+{"saleId":"000000000000000000000004","quantity":1}
+```
+
+A successful reservation returns 201 with a new request ID for each HTTP exchange.
+
+```json
+{
+  "data": {
+    "id":"000000000000000000000007",
+    "customerId":"000000000000000000000001",
+    "saleId":"000000000000000000000004",
+    "quantity":1,
+    "priceMinor":9900,
+    "status":"PENDING_PAYMENT",
+    "createdAt":"2026-12-01T09:01:00Z",
+    "expiresAt":"2026-12-01T09:11:00Z",
+    "resolvedAt":null
+  },
+  "requestId":"req-41"
+}
+```
+
+The scope is customer plus CREATE_ORDER plus key. Repeating a committed key and normalized body replays the initial 201 data indefinitely. Read the order for live status. Another valid body with that key conflicts even if the sale ended. An unsuccessful attempt does not consume a key. After a cancelled or expired success, use a fresh key to reserve again. On timeout or 503, reuse the original key and body. For uncertain admin mutations inspect the catalog or audit history before resubmitting.
+
+```json
+{
+  "data":[{"id":"000000000000000000000003","sku":"MUG-1","name":"Travel mug","priceMinor":15000,"archivedAt":null,"available":true}],
+  "meta":{"page":1,"limit":20,"hasNext":false},
+  "requestId":"req-42"
+}
+```
+
+```json
+{"error":{"code":"SOLD_OUT","message":"No units remain in this sale."},"requestId":"req-43"}
+```
+
+### Errors
+
+Use stable codes for client decisions. Messages are safe display text. Never include raw driver errors. Authentication and authorization run before resource disclosure.
+
+| HTTP | Code | Meaning |
+|---|---|---|
+| 400 | VALIDATION_ERROR | Invalid JSON, header, query, body, quantity, price or window |
+| 401 | INVALID_CREDENTIALS, UNAUTHENTICATED, SESSION_REVOKED | Failed login, invalid or expired credentials, revoked session or detected reuse |
+| 403 | FORBIDDEN, ORIGIN_DENIED | Wrong role or disallowed origin |
+| 404 | NOT_FOUND | Missing resource, hidden product or another customer's order |
+| 409 | EMAIL_TAKEN, SKU_TAKEN | Normalized email or SKU conflict |
+| 409 | PRODUCT_IN_USE, PRODUCT_ARCHIVED, STOCK_LIMIT | Future-ending sale blocks archive, archived product mutation, or impossible adjustment or allocation |
+| 409 | SALE_NOT_ACTIVE, SOLD_OUT | Outside window or no available units |
+| 409 | RESERVATION_EXISTS, ALREADY_PURCHASED | Pending or confirmed entitlement |
+| 409 | IDEMPOTENCY_CONFLICT | Committed key with different valid body |
+| 409 | ORDER_EXPIRED, ORDER_FINAL | Due or expired order, or incompatible terminal action |
+| 429 | RATE_LIMITED | Request limit exceeded, respect Retry-After |
+| 500 | INTERNAL_ERROR | Unexpected fault or inventory invariant violation |
+| 503 | UNAVAILABLE, OUTCOME_UNKNOWN | Dependency unavailable or commit cannot be resolved |
+
+Repeating confirmation on CONFIRMED or cancellation on CANCELLED returns 200 unchanged, regardless of the original deadline. Late owner actions on a still-pending order commit expiration before responding 409. There is no public expiration endpoint. See the [decision table](BUSINESS_RULES.md).
+
+## OpenAPI draft
+
+The YAML block describes the HTTP surface. The preceding tables specify domain conditions, cookie policy and error precedence. The default response uses the shared error envelope for all failure statuses.
+
+```yaml
+openapi: 3.1.1
+info: {title: QuickKart, version: "1.0.0-draft"}
+servers: [{url: /api/v1}]
+paths:
+  /auth/register:
+    post:
+      operationId: register
+      security: []
+      requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/Credentials' }}}}
+      responses:
+        '201': { $ref: '#/components/responses/UserResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /auth/login:
+    post:
+      operationId: login
+      security: []
+      requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/Credentials' }}}}
+      responses:
+        '200': { $ref: '#/components/responses/LoginResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /auth/refresh:
+    post:
+      operationId: refreshSession
+      security: [{refreshCookie: []}]
+      parameters:
+        - { $ref: '#/components/parameters/Origin' }
+      responses:
+        '200': { $ref: '#/components/responses/LoginResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /auth/logout:
+    post:
+      operationId: logout
+      security: [{refreshCookie: []}]
+      parameters:
+        - { $ref: '#/components/parameters/Origin' }
+      responses:
+        '200': { $ref: '#/components/responses/LogoutResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /products:
+    get:
+      operationId: listProducts
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Query' }
+        - { $ref: '#/components/parameters/InStock' }
+      responses:
+        '200': { $ref: '#/components/responses/ProductList' }
+        default: { $ref: '#/components/responses/Failure' }
+    post:
+      operationId: createProduct
+      security: [{bearer: []}]
+      x-role: ADMIN
+      requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/NewProduct' }}}}
+      responses:
+        '201': { $ref: '#/components/responses/ProductResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /products/{id}:
+    get:
+      operationId: getProduct
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200': { $ref: '#/components/responses/ProductResult' }
+        default: { $ref: '#/components/responses/Failure' }
+    patch:
+      operationId: updateProduct
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/EditProduct' }}}}
+      responses:
+        '200': { $ref: '#/components/responses/ProductResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /products/{id}/archive:
+    post:
+      operationId: archiveProduct
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200': { $ref: '#/components/responses/ProductResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /inventory:
+    get:
+      operationId: listInventory
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/ProductId' }
+        - { $ref: '#/components/parameters/SaleId' }
+      responses:
+        '200': { $ref: '#/components/responses/BucketList' }
+        default: { $ref: '#/components/responses/Failure' }
+  /inventory/adjustments:
+    post:
+      operationId: adjustInventory
+      security: [{bearer: []}]
+      x-role: ADMIN
+      requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/Adjustment' }}}}
+      responses:
+        '201': { $ref: '#/components/responses/MovementResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /inventory/movements:
+    get:
+      operationId: listMovements
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/ProductId' }
+        - { $ref: '#/components/parameters/SaleId' }
+      responses:
+        '200': { $ref: '#/components/responses/MovementList' }
+        default: { $ref: '#/components/responses/Failure' }
+  /sales:
+    get:
+      operationId: listSales
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/ProductId' }
+        - { $ref: '#/components/parameters/State' }
+      responses:
+        '200': { $ref: '#/components/responses/SaleList' }
+        default: { $ref: '#/components/responses/Failure' }
+    post:
+      operationId: createSale
+      security: [{bearer: []}]
+      x-role: ADMIN
+      requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/NewSale' }}}}
+      responses:
+        '201': { $ref: '#/components/responses/SaleResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /sales/{id}:
+    get:
+      operationId: getSale
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200': { $ref: '#/components/responses/SaleResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /orders:
+    post:
+      operationId: createOrder
+      security: [{bearer: []}]
+      x-role: CUSTOMER
+      parameters:
+        - { $ref: '#/components/parameters/Key' }
+      requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/NewOrder' }}}}
+      responses:
+        '201': { $ref: '#/components/responses/OrderResult' }
+        default: { $ref: '#/components/responses/Failure' }
+    get:
+      operationId: listMyOrders
+      security: [{bearer: []}]
+      x-role: CUSTOMER
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/SaleId' }
+        - { $ref: '#/components/parameters/Status' }
+      responses:
+        '200': { $ref: '#/components/responses/OrderList' }
+        default: { $ref: '#/components/responses/Failure' }
+  /orders/{id}:
+    get:
+      operationId: getMyOrder
+      security: [{bearer: []}]
+      x-role: CUSTOMER
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200': { $ref: '#/components/responses/OrderResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /orders/{id}/confirm:
+    post:
+      operationId: confirmOrder
+      security: [{bearer: []}]
+      x-role: CUSTOMER
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200': { $ref: '#/components/responses/OrderResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /orders/{id}/cancel:
+    post:
+      operationId: cancelOrder
+      security: [{bearer: []}]
+      x-role: CUSTOMER
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200': { $ref: '#/components/responses/OrderResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /admin/orders:
+    get:
+      operationId: monitorOrders
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/SaleId' }
+        - { $ref: '#/components/parameters/Status' }
+      responses:
+        '200': { $ref: '#/components/responses/OrderList' }
+        default: { $ref: '#/components/responses/Failure' }
+  /admin/stats:
+    get:
+      operationId: getStats
+      security: [{bearer: []}]
+      x-role: ADMIN
+      responses:
+        '200': { $ref: '#/components/responses/StatsResult' }
+        default: { $ref: '#/components/responses/Failure' }
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+    refreshCookie: {type: apiKey, in: cookie, name: refresh}
+  parameters:
+    Id: {in: path, name: id, required: true, schema: {$ref: '#/components/schemas/Id'}}
+    Key: {in: header, name: Idempotency-Key, required: true, schema: {type: string, pattern: '^[A-Za-z0-9_-]{16,128}$'}}
+    Origin: {in: header, name: Origin, required: true, schema: {type: string, format: uri}}
+    Page: {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+    Limit: {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+    Query: {in: query, name: q, schema: {type: string, minLength: 1, maxLength: 120}}
+    InStock: {in: query, name: available, schema: {type: boolean}}
+    ProductId: {in: query, name: productId, schema: {$ref: '#/components/schemas/Id'}}
+    SaleId: {in: query, name: saleId, schema: {$ref: '#/components/schemas/Id'}}
+    State: {in: query, name: state, schema: {$ref: '#/components/schemas/State'}}
+    Status: {in: query, name: status, schema: {$ref: '#/components/schemas/Status'}}
+  responses:
+    UserResult:
+      description: User
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId]
+            properties:
+              requestId: {type: string}
+              data: { $ref: '#/components/schemas/User' }
+    LoginResult:
+      description: Login
+      headers: {Set-Cookie: {schema: {type: string}}}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId]
+            properties:
+              requestId: {type: string}
+              data: { $ref: '#/components/schemas/Login' }
+    LogoutResult:
+      description: Logout
+      headers: {Set-Cookie: {schema: {type: string}}}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId]
+            properties:
+              requestId: {type: string}
+              data: { $ref: '#/components/schemas/Logout' }
+    ProductList:
+      description: Page of Product
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId, meta]
+            properties:
+              requestId: {type: string}
+              data: {type: array, items: { $ref: '#/components/schemas/Product' }}
+              meta: { $ref: '#/components/schemas/Meta' }
+    ProductResult:
+      description: Product
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId]
+            properties:
+              requestId: {type: string}
+              data: { $ref: '#/components/schemas/Product' }
+    BucketList:
+      description: Page of Bucket
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId, meta]
+            properties:
+              requestId: {type: string}
+              data: {type: array, items: { $ref: '#/components/schemas/Bucket' }}
+              meta: { $ref: '#/components/schemas/Meta' }
+    MovementResult:
+      description: Movement
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId]
+            properties:
+              requestId: {type: string}
+              data: { $ref: '#/components/schemas/Movement' }
+    MovementList:
+      description: Page of Movement
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId, meta]
+            properties:
+              requestId: {type: string}
+              data: {type: array, items: { $ref: '#/components/schemas/Movement' }}
+              meta: { $ref: '#/components/schemas/Meta' }
+    SaleList:
+      description: Page of Sale
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId, meta]
+            properties:
+              requestId: {type: string}
+              data: {type: array, items: { $ref: '#/components/schemas/Sale' }}
+              meta: { $ref: '#/components/schemas/Meta' }
+    SaleResult:
+      description: Sale
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId]
+            properties:
+              requestId: {type: string}
+              data: { $ref: '#/components/schemas/Sale' }
+    OrderResult:
+      description: Order
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId]
+            properties:
+              requestId: {type: string}
+              data: { $ref: '#/components/schemas/Order' }
+    OrderList:
+      description: Page of Order
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId, meta]
+            properties:
+              requestId: {type: string}
+              data: {type: array, items: { $ref: '#/components/schemas/Order' }}
+              meta: { $ref: '#/components/schemas/Meta' }
+    StatsResult:
+      description: Stats
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId]
+            properties:
+              requestId: {type: string}
+              data: { $ref: '#/components/schemas/Stats' }
+    Failure:
+      description: Request failed with a documented error code
+      content: {application/json: {schema: { $ref: '#/components/schemas/Failure' }}}
+  schemas:
+    Id: {type: string, pattern: '^[0-9a-fA-F]{24}$'}
+    NullableId: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+    Date: {type: string, format: date-time, pattern: 'Z$'}
+    NullableDate: {anyOf: [{$ref: '#/components/schemas/Date'}, {type: 'null'}]}
+    Stock: {type: integer, minimum: 0, maximum: 2147483647}
+    Positive: {type: integer, minimum: 1, maximum: 2147483647}
+    Delta: {type: integer, minimum: -2147483647, maximum: 2147483647, not: {const: 0}}
+    State: {type: string, enum: [SCHEDULED, ACTIVE, ENDED]}
+    Status: {type: string, enum: [PENDING_PAYMENT, CONFIRMED, CANCELLED, EXPIRED]}
+    Email: {type: string, format: email, maxLength: 254}
+    Sku: {type: string, pattern: '^[A-Z0-9-]{1,40}$'}
+    Name: {type: string, minLength: 1, maxLength: 120}
+    Reason: {type: string, minLength: 1, maxLength: 200}
+    Credentials:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { $ref: '#/components/schemas/Email' }
+        password: {type: string, minLength: 12, maxLength: 128, writeOnly: true}
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, email, role]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        email: { $ref: '#/components/schemas/Email' }
+        role: {type: string, enum: [CUSTOMER, ADMIN]}
+    Login:
+      type: object
+      additionalProperties: false
+      required: [user, accessToken, expiresIn]
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        accessToken: {type: string}
+        expiresIn: {type: integer, minimum: 1, maximum: 900}
+    Logout:
+      type: object
+      additionalProperties: false
+      required: [loggedOut]
+      properties:
+        loggedOut: {type: boolean, const: true}
+    NewProduct:
+      type: object
+      additionalProperties: false
+      required: [sku, name, priceMinor]
+      properties:
+        sku: { $ref: '#/components/schemas/Sku' }
+        name: { $ref: '#/components/schemas/Name' }
+        priceMinor: { $ref: '#/components/schemas/Positive' }
+    EditProduct:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { $ref: '#/components/schemas/Name' }
+        priceMinor: { $ref: '#/components/schemas/Positive' }
+    Product:
+      type: object
+      additionalProperties: false
+      required: [id, sku, name, priceMinor, archivedAt, available]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        sku: { $ref: '#/components/schemas/Sku' }
+        name: { $ref: '#/components/schemas/Name' }
+        priceMinor: { $ref: '#/components/schemas/Positive' }
+        archivedAt: { $ref: '#/components/schemas/NullableDate' }
+        available: {type: boolean}
+    Bucket:
+      type: object
+      additionalProperties: false
+      required: [id, productId, saleId, available, reserved, sold]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        productId: { $ref: '#/components/schemas/Id' }
+        saleId: { $ref: '#/components/schemas/NullableId' }
+        available: { $ref: '#/components/schemas/Stock' }
+        reserved: { $ref: '#/components/schemas/Stock' }
+        sold: { $ref: '#/components/schemas/Stock' }
+    Adjustment:
+      type: object
+      additionalProperties: false
+      required: [productId, units, reason]
+      properties:
+        productId: { $ref: '#/components/schemas/Id' }
+        units: { $ref: '#/components/schemas/Delta' }
+        reason: { $ref: '#/components/schemas/Reason' }
+    Movement:
+      type: object
+      additionalProperties: false
+      required: [id, productId, saleId, orderId, adminId, kind, units, reason, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        productId: { $ref: '#/components/schemas/Id' }
+        saleId: { $ref: '#/components/schemas/NullableId' }
+        orderId: { $ref: '#/components/schemas/NullableId' }
+        adminId: { $ref: '#/components/schemas/NullableId' }
+        kind: {type: string, enum: [ADJUST, ALLOCATE, RETURN, RESERVE, CONFIRM, CANCEL, EXPIRE]}
+        units: { $ref: '#/components/schemas/Delta' }
+        reason: {anyOf: [{$ref: '#/components/schemas/Reason'}, {type: 'null'}]}
+        createdAt: { $ref: '#/components/schemas/Date' }
+    NewSale:
+      type: object
+      additionalProperties: false
+      required: [productId, startsAt, endsAt, priceMinor, allocation]
+      properties:
+        productId: { $ref: '#/components/schemas/Id' }
+        startsAt: { $ref: '#/components/schemas/Date' }
+        endsAt: { $ref: '#/components/schemas/Date' }
+        priceMinor: { $ref: '#/components/schemas/Positive' }
+        allocation: { $ref: '#/components/schemas/Positive' }
+    Sale:
+      type: object
+      additionalProperties: false
+      required: [id, productId, startsAt, endsAt, priceMinor, allocation, state, available]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        productId: { $ref: '#/components/schemas/Id' }
+        startsAt: { $ref: '#/components/schemas/Date' }
+        endsAt: { $ref: '#/components/schemas/Date' }
+        priceMinor: { $ref: '#/components/schemas/Positive' }
+        allocation: { $ref: '#/components/schemas/Positive' }
+        state: { $ref: '#/components/schemas/State' }
+        available: { $ref: '#/components/schemas/Stock' }
+    NewOrder:
+      type: object
+      additionalProperties: false
+      required: [saleId, quantity]
+      properties:
+        saleId: { $ref: '#/components/schemas/Id' }
+        quantity: {type: integer, const: 1}
+    Order:
+      type: object
+      additionalProperties: false
+      required: [id, customerId, saleId, quantity, priceMinor, status, createdAt, expiresAt, resolvedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        customerId: { $ref: '#/components/schemas/Id' }
+        saleId: { $ref: '#/components/schemas/Id' }
+        quantity: {type: integer, const: 1}
+        priceMinor: { $ref: '#/components/schemas/Positive' }
+        status: { $ref: '#/components/schemas/Status' }
+        createdAt: { $ref: '#/components/schemas/Date' }
+        expiresAt: { $ref: '#/components/schemas/Date' }
+        resolvedAt: { $ref: '#/components/schemas/NullableDate' }
+    Stats:
+      type: object
+      additionalProperties: false
+      required: [confirmedOrders, unitsSold, grossMinor]
+      properties:
+        confirmedOrders: {type: integer, minimum: 0}
+        unitsSold: {type: integer, minimum: 0}
+        grossMinor: {type: integer, minimum: 0}
+    Meta:
+      type: object
+      additionalProperties: false
+      required: [page, limit, hasNext]
+      properties:
+        page: {type: integer, minimum: 1}
+        limit: {type: integer, minimum: 1, maximum: 100}
+        hasNext: {type: boolean}
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}
+    Failure:
+      type: object
+      additionalProperties: false
+      required: [error, requestId]
+      properties:
+        error: { $ref: '#/components/schemas/Error' }
+        requestId: {type: string}
+```
