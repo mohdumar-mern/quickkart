@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
+import { mongo } from 'mongoose';
 import { ZodError } from 'zod';
 import { AppError } from '../errors/app-error';
 
@@ -8,6 +9,9 @@ export const notFound: RequestHandler = (_req, _res, next) => {
 
 function publicError(error: unknown) {
   if (error instanceof AppError) return error;
+  if (error instanceof mongo.MongoError) {
+    return new AppError(503, 'UNAVAILABLE', 'Database operation unavailable.');
+  }
   if (error instanceof ZodError) {
     return new AppError(400, 'VALIDATION_ERROR', 'Invalid request.');
   }

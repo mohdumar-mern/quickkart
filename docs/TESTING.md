@@ -1,12 +1,26 @@
 # Testing and evidence plan
 
-**Status** — Phase 02 foundation checks have run locally. The business scenarios and k6 workload below remain planned. No throughput or latency result is claimed.
+**Status** — Phase 02 foundation and Phase 03 authentication checks have run locally. Catalog, stock, order, worker and k6 scenarios remain planned. No throughput or latency result is claimed.
 
 ## Foundation checks
 
 From `backend/` run `npm run test:unit` for configuration, startup failure, HTTP responses, deadlines, log filtering and redaction. Start the [Compose data services](../README.md) before `npm run test:integration`. It verifies a writable rs0 primary and Redis using the actual readiness probes, then checks transaction commit and rollback in `quickkart_test`. Test collections are unique and cleaned up in finally blocks. Run `npm test` for both suites or `npm run test:coverage` for a local coverage report.
 
-Local outage verification also covered a Redis stop (200 degraded), a MongoDB stop (503 unavailable with healthy liveness), automatic recovery and a clean SIGTERM exit. Use an isolated QuickKart stack for these checks. Business indexes, workers and load fixtures do not exist yet.
+Local outage verification also covered a Redis stop (200 degraded), a MongoDB stop (503 unavailable with healthy liveness), automatic recovery and a clean SIGTERM exit. Use an isolated QuickKart stack for these checks.
+
+## Authentication checks
+
+Run the same Jest commands above. The auth integration suite creates a unique `quickkart_test_<random>` database on the local replica set, enforces the exact generated name before cleanup and uses a separate Redis key prefix with expiring keys. It never uses the runtime signing key. The tests inspect real unique and TTL indexes and use the actual Argon2id library.
+
+| Group | Evidence to check |
+|---|---|
+| Input and identity | Normalized duplicate registration has one winner. Role injection fails. Password characters survive validation. The admin CLI refuses an existing customer. |
+| Authentication and access | Invalid signature, issuer, audience, claims and expiry fail. Profiles omit credentials. Disabled users and revoked sessions fail. Role edits take effect on the next request. |
+| Rotation and failure | Race two requests with the same cookie. Expect one 200 and one 401, two token rows and persistent REUSE revocation. A test-only unique constraint forces a successor insert failure. Verify rollback and retry with the original cookie. |
+| Logout and browser behavior | Check trusted origins, matching secure cookie attributes, repeated logout, invalidation of access and refresh credentials and logout-all isolation. |
+| Limits and outage | Share a limit across two routers with real Redis. Change forwarded IP headers and verify the limit holds. Disconnect the test client and verify the independent fallback still throttles. |
+
+The [manual collection](AUTHENTICATION.md) exercises the running HTTP API. Use disposable accounts only. Its standard successful run contains ten requests. Tests of owner checks for orders and admin catalog operations remain scheduled with those features.
 
 ## Test environments
 

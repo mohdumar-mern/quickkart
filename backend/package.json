@@ -7,6 +7,8 @@
     "node": ">=26.15.1 <27"
   },
   "scripts": {
+    "env:setup": "node scripts/setup-env.cjs",
+    "admin:create": "node --env-file-if-exists=.env --import tsx src/scripts/create-admin.ts",
     "dev": "node --watch --env-file-if-exists=.env --import tsx src/server.ts",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "build": "tsc -p tsconfig.build.json",
@@ -21,13 +23,17 @@
     "test:coverage": "npm test -- --coverage"
   },
   "dependencies": {
+    "argon2": "^0.45.3",
+    "cookie": "^1.1.1",
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "helmet": "^9.0.0",
     "ioredis": "^5.11.1",
+    "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.7",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
+    "rate-limiter-flexible": "^11.10.0",
     "zod": "^4.6.7"
   },
   "overrides": {
@@ -39,6 +45,7 @@
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.6.12",
     "@types/supertest": "^7.2.1",
     "eslint": "^10.17.0",

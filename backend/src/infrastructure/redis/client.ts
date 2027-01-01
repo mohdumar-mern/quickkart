@@ -33,5 +33,5 @@ export function createRedisClient(url: string, logger: Logger) {
     }
   }
 
-  return { connect, probe, close };
+  return { connect, probe, close, client: redis };
 }

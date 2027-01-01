@@ -34,17 +34,18 @@ services:
 
   api:
     networks: [default, host-access]
-    image: quickkart-api:0.1.0
+    image: quickkart-api:0.2.0
     pull_policy: build
     build: ./backend
+    env_file:
+      - path: ./backend/.env
+        required: false
     environment:
-      NODE_ENV: production
+      NODE_ENV: development
       PORT: "3000"
       API_VERSION: v1
       MONGODB_URI: mongodb://mongo:27017/quickkart?replicaSet=rs0
       REDIS_URL: redis://redis:6379
-      LOG_LEVEL: info
-      CORS_ORIGINS: http://localhost:5173
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

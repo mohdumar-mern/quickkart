@@ -11,8 +11,9 @@ Phase 01 covers documentation only. The time boxes are planning estimates for on
 - [x] Document product requirements, business decisions, data model, contracts, failure handling and the test plan.
 - [x] First two hours — inspect the workspace, select the active Node.js LTS, configure strict TypeScript, Express, test tooling and local Docker Compose. Initialize a MongoDB replica set and Redis. Verify a real transaction can commit and roll back.
 - [x] Add configuration validation, Pino redaction, request IDs, Zod environment parsing, error envelopes, liveness and dependency readiness.
-- [ ] Add feature-specific Zod request schemas and verify required indexes as the first business collections are introduced.
-- [ ] Next three hours — implement registration, login, rotating refresh sessions, logout, role checks and controlled admin provisioning. Test reuse, invalid credentials and role escalation.
+- [x] Validate registration and login bodies and initialize the account, session and refresh-token indexes. Check their definitions in integration tests.
+- [x] Implement registration, login, rotating refresh sessions, current user, logout, logout-all, role guards and operator provisioning. Test replay, invalid credentials, role changes and duplicate-account refusal.
+- [ ] Add product and order request schemas and required indexes alongside those features.
 - [ ] Final two hours — implement product creation with a general bucket, updates, archival, catalog search, detail and pagination. Test visibility and duplicate SKUs. Wire sale-dependent checks on Day 2.
 
 **Exit evidence** — documented working setup, a passing replica-set transaction check, auth tests and an admin-created product with zero stock.

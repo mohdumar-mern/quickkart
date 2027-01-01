@@ -5,6 +5,8 @@ import { ConfigurationError, parseConfig, type Config } from './config/env';
 import { connectDatabase, hasWritablePrimary } from './infrastructure/database/mongodb';
 import { createLogger } from './infrastructure/logger/logger';
 import { createRedisClient } from './infrastructure/redis/client';
+import { createAuth } from './modules/auth/auth.service';
+import { authRoutes } from './modules/auth/auth.routes';
 
 function drain(server: Server): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -30,12 +32,20 @@ function run(config: Config) {
     database = await connectDatabase(config.MONGODB_URI, logger, signal);
     if (signal.aborted) return;
     const db = database;
+    const auth = await createAuth(config, db);
+    if (signal.aborted) return;
+    logger.info('Authentication indexes initialized');
     void redis.connect();
-    const app = createApp(config, logger, {
-      mongodb: () => hasWritablePrimary(db),
-      redis: redis.probe,
-      isStopping: () => signal.aborted,
-    });
+    const app = createApp(
+      config,
+      logger,
+      {
+        mongodb: () => hasWritablePrimary(db),
+        redis: redis.probe,
+        isStopping: () => signal.aborted,
+      },
+      authRoutes(config, auth, redis.client),
+    );
     server = createServer(app);
     server.on('error', () => stop('HTTP server error', 1));
     server.listen(config.PORT, () => logger.info({ port: config.PORT }, 'API listening'));

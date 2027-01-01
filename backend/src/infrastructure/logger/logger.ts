@@ -10,6 +10,13 @@ const sensitive = [
   'password',
   'accessToken',
   'refreshToken',
+  'passwordHash',
+  'digest',
+  'tokenDigest',
+  'JWT_ACCESS_SECRET',
+  'ADMIN_PASSWORD',
+  'Authorization',
+  'Cookie',
   'MONGODB_URI',
   'REDIS_URL',
   'mongodbUri',
@@ -27,13 +34,15 @@ export function createLogger(
         paths: [
           ...sensitive.flatMap((key) => [key, `*.${key}`]),
           'req.headers.authorization',
+          '["set-cookie"]',
+          'headers["set-cookie"]',
           'req.headers.cookie',
           'res.headers["set-cookie"]',
         ],
         remove: true,
       },
       transport:
-        config.NODE_ENV === 'development' && !stream
+        config.NODE_ENV === 'development' && process.stdout.isTTY && !stream
           ? { target: 'pino-pretty', options: { colorize: true } }
           : undefined,
     },

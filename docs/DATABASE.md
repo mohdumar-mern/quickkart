@@ -7,11 +7,12 @@ Use a replica set, including a single voting member for local development. Creat
 - Names below are collection and persisted field names. Every collection has a required BSON ObjectId `_id` generated on insert, its unique primary index and a required BSON Date `createdAt` set from server UTC time. No other implicit fields or indexes are assumed. Disable the Mongoose version key unless explicitly needed.
 - `id` means ObjectId, `date` means BSON Date, `int` means BSON int32 and `text` means a bounded string. Prices are positive int32 paise. Quantities and versions must fit int32. Reject overflow before writes and enforce resulting types and ranges with collection validators. Use an exact wider integer for aggregates.
 - All listed fields are required. `?` means required but nullable with default null. `=` specifies another default. Otherwise supply a value on creation. Require trimmed nonempty text, reject unknown write fields and validate cross-document references in the service transaction. No cascading deletes.
-- Examples use JSON with ObjectIds as hex strings and Dates as UTC strings for readability. They illustrate one reservation. Each named index below is additional to `_id`. Keys ascend unless marked `-1`. Only refresh sessions have TTL cleanup.
+- Examples use JSON with ObjectIds as hex strings and Dates as UTC strings for readability. They illustrate one reservation. Each named index below is additional to `_id`. Keys ascend unless marked `-1`. Both refresh sessions and their token histories use TTL cleanup. Phase 03 enforces auth field validation in Zod and Mongoose and builds the declared indexes before listening. Other collections remain planned.
 
 ```mermaid
 erDiagram
     USERS ||--o{ REFRESH_SESSIONS : opens
+    REFRESH_SESSIONS ||--|{ REFRESH_TOKENS : contains
     USERS ||--o{ ORDERS : places
     USERS ||--o{ IDEMPOTENCY_RECORDS : owns
     USERS |o--o{ INVENTORY_MOVEMENTS : administers
@@ -27,35 +28,58 @@ erDiagram
 
 ## users
 
-| Fields | Type and constraints |
+| Field | Type and constraints |
 |---|---|
-| email | text, lowercase trimmed valid email, max 254 |
-| passwordHash | text, encoded salted Argon2id hash, max 512, never returned |
+| name | text, trimmed, 1–100 |
+| email | text, trimmed lowercase valid email, max 254 |
+| passwordHash | text, encoded salted Argon2id hash, max 512, excluded by default and removed from document serialization |
 | role | text, CUSTOMER or ADMIN, default CUSTOMER |
+| status | text, ACTIVE or DISABLED, default ACTIVE |
+| passwordChangedAt | date = creation time, records the initial password assignment |
+| updatedAt | date = creation time, maintained by Mongoose on edits |
 
-Unique `{email:1}` enforces normalized identity and serves login. No role index needed for lookup by ID.
+Unique `{email:1}` enforces normalized identity during concurrent registration. A collision maps to EMAIL_TAKEN. Public profiles expose only id, name, email and current role. Password changes are outside Phase 03.
 
 ```json
 [
-  {"_id":"000000000000000000000001","createdAt":"2026-12-01T08:00:00Z","email":"buyer@example.test","passwordHash":"<redacted>","role":"CUSTOMER"},
-  {"_id":"00000000000000000000000a","createdAt":"2026-12-01T08:00:00Z","email":"admin@example.test","passwordHash":"<redacted>","role":"ADMIN"}
+  {"_id":"000000000000000000000001","name":"Test Buyer","email":"buyer@example.test","passwordHash":"<redacted>","role":"CUSTOMER","status":"ACTIVE","passwordChangedAt":"2026-12-01T08:00:00Z","createdAt":"2026-12-01T08:00:00Z","updatedAt":"2026-12-01T08:00:00Z"},
+  {"_id":"00000000000000000000000a","name":"Test Operator","email":"admin@example.test","passwordHash":"<redacted>","role":"ADMIN","status":"ACTIVE","passwordChangedAt":"2026-12-01T08:00:00Z","createdAt":"2026-12-01T08:00:00Z","updatedAt":"2026-12-01T08:00:00Z"}
 ]
 ```
 
 ## refreshSessions
 
-| Fields | Type and constraints |
+| Field | Type and constraints |
 |---|---|
 | userId | id → users |
-| version | int = 0, nonnegative, increments on each rotation |
-| expiresAt | date = createdAt + 7 days, absolute session deadline |
-| revokedAt | date?, set once at logout or reuse detection |
+| currentTokenId | id → refreshTokens, advanced conditionally with each rotation |
+| expiresAt | immutable date = login time plus configured lifetime, default seven days |
+| revokedAt | date?, first revocation time |
+| revocationReason | text?, REUSE, LOGOUT or LOGOUT_ALL when revoked |
 
-One document per login. Its ID is the JWT session claim `sid`. Verify signature and signed version against this row. Store no bearer credentials. The ID index serves rotation and revocation. TTL `{expiresAt:1}` with `expireAfterSeconds:0` cleans up old sessions. Always check the deadline explicitly. No extra compound uniqueness is needed because multiple devices are allowed.
+Each login creates one family. Its `_id` is both the family identifier and the access token's `sid`. The primary index serves session checks and rotation. `{userId:1,revokedAt:1}` locates unrevoked sessions for logout-all. TTL `{expiresAt:1}` with `expireAfterSeconds:0` eventually removes expired families. Always check expiration and revocation explicitly.
 
 ```json
-{"_id":"000000000000000000000002","createdAt":"2026-12-01T08:01:00Z","userId":"000000000000000000000001","version":0,"expiresAt":"2026-12-08T08:01:00Z","revokedAt":null}
+{"_id":"000000000000000000000002","createdAt":"2026-12-01T08:01:00Z","userId":"000000000000000000000001","currentTokenId":"00000000000000000000000d","expiresAt":"2026-12-08T08:01:00Z","revokedAt":null,"revocationReason":null}
 ```
+
+## refreshTokens
+
+| Field | Type and constraints |
+|---|---|
+| familyId | id → refreshSessions |
+| digest | text, 64 lowercase hex characters from SHA-256 of the 43-character opaque cookie, excluded by default |
+| expiresAt | immutable date copied from the family |
+| rotatedAt | date?, set once on consumption |
+| replacedBy | id? → successor refreshTokens row, set with rotatedAt |
+
+Unique `{digest:1}` supports lookup and prevents duplicate token storage. `{familyId:1,createdAt:1}` locates family history. TTL `{expiresAt:1}` with `expireAfterSeconds:0` retains consumed digests until the original deadline. Cleanup may remove related rows in either order. A missing or expired family cannot authorize a request. No raw refresh credential or access JWT is persisted.
+
+```json
+{"_id":"00000000000000000000000d","familyId":"000000000000000000000002","createdAt":"2026-12-01T08:01:00Z","digest":"<redacted>","expiresAt":"2026-12-08T08:01:00Z","rotatedAt":null,"replacedBy":null}
+```
+
+See [session rotation](AUTHENTICATION.md) for the transaction and replay behavior.
 
 ## products
 

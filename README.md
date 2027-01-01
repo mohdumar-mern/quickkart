@@ -1,8 +1,8 @@
 # QuickKart
 
-**Under development · Phase 02 · Backend foundation and local infrastructure**
+**Under development · Phase 03 · Authentication and session management**
 
-QuickKart is a flash-sale and inventory platform under development. The Express foundation currently exposes health endpoints and connects to MongoDB and Redis. Real integration tests verify transaction commit and rollback. The customer workflow, admin features, worker, frontend and load benchmarks are planned.
+QuickKart is a flash-sale and inventory platform under development. Express serves health checks, customer registration, login, current user, refresh rotation and logout. MongoDB owns sessions and Redis shares rate limits across instances. Product, ordering, worker, frontend and load-test features are planned.
 
 ## The problem
 
@@ -18,7 +18,7 @@ A sale has one unit left. Two customers reserve it at once, one connection times
 
 ## Planned features
 
-Customers will browse products and timed discounts, authenticate, reserve a unit, simulate payment or cancel, and review order history. Admins will manage products, adjust stock, allocate sale inventory, inspect movements and monitor orders and confirmed sales.
+Customers will browse products and timed discounts, reserve a unit, simulate payment or cancel, and review order history. Admins will manage products, adjust stock, allocate sale inventory, inspect movements and monitor orders and confirmed sales.
 
 ## Architecture
 
@@ -42,26 +42,31 @@ Use Docker Desktop in Linux container mode or Docker Engine with modern Compose 
 ### Full stack in Compose
 
 ```sh
+npm --prefix backend run env:setup
 docker compose config --quiet
 docker compose up -d --build --wait --wait-timeout 120
 docker compose ps
 ```
 
-Open [liveness](http://127.0.0.1:3000/health) and [readiness](http://127.0.0.1:3000/health/ready). Compose supplies the local environment. No host Node installation or `.env` is required for this workflow. Use `docker compose stop` to stop the project while retaining data.
+Open [liveness](http://127.0.0.1:3000/health) and [readiness](http://127.0.0.1:3000/health/ready). The first step uses Node and npm to generate an ignored `backend/.env` with a random signing key. Repeating it preserves existing values. Compose overrides the host addresses with its internal service names. Avoid printing resolved Compose configuration because it includes credentials. Use `docker compose stop` to stop the project while retaining data.
 
 ### API on the host
 
-If the containerized API is running, stop it with `docker compose stop api` to free port 3000. From PowerShell, copy the sample only on first setup.
+If the containerized API is running, stop it with `docker compose stop api` to free port 3000. Run the following in PowerShell.
 
 ```powershell
 docker compose up -d --wait --wait-timeout 120 mongo redis
 Set-Location backend
 npm ci
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+npm run env:setup
 npm run dev
 ```
 
-On Linux or macOS use `cd backend` and `cp -n .env.example .env` for those two PowerShell steps. The development runner watches TypeScript and uses readable logs. To exercise the production build, stop the watcher, run `npm run build` from `backend/`, set `NODE_ENV=production` in the shell and run `npm start`. The container starts the compiled server directly as a non-root user.
+On Linux or macOS use `cd backend` for the directory change. The development runner watches TypeScript and uses readable logs. To exercise the production build, stop the watcher, run `npm run build` from `backend/`, set `NODE_ENV=production` in the shell and run `npm start`. The container starts the compiled server directly as a non-root user.
+
+### Try authentication
+
+Import the [Postman collection](docs/postman/QuickKart.postman_collection.json) and [local environment](docs/postman/QuickKart.local.postman_environment.json). Set a fresh test email and password locally. Follow the [authentication guide](docs/AUTHENTICATION.md) for refresh rotation, CSRF, operator provisioning and manual tests. Every auth POST requires a trusted Origin header. Keep access tokens in memory and let the cookie jar handle refresh tokens.
 
 ### Checks and diagnostics
 
@@ -87,6 +92,7 @@ If startup stalls, check `docker version`, `docker compose ps` and `docker compo
 | Start here | Purpose |
 |---|---|
 | [Product requirements](docs/PRD.md) | Users, scope and acceptance criteria |
+| [Authentication](docs/AUTHENTICATION.md) | Sessions, role checks, security decisions and Postman instructions |
 | [Business rules](docs/BUSINESS_RULES.md) | Stock accounting, sale windows and order decisions |
 | [High-level design](docs/HLD.md) | Components, deployment and failure handling |
 | [Low-level design](docs/LLD.md) | Reservation, retry and recovery algorithms |

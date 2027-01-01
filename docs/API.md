@@ -1,6 +1,6 @@
 # QuickKart REST API
 
-**Phase 02** implements the health endpoints. The remaining v1 operations are proposed. Paths in the operations table are relative to `/api/v1`. The embedded [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html) draft is intended for extraction once tooling is configured. Examples are illustrative.
+**Phase 03** implements health and authentication endpoints. The remaining v1 operations are proposed. Paths in the operations table are relative to `/api/v1`. The embedded [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html) draft is intended for extraction once tooling is configured. Examples are illustrative.
 
 ## Operational endpoints
 
@@ -14,9 +14,11 @@ The public, unversioned `GET /health` and `GET /health/ready` endpoints also acc
 
 Send `Accept: application/json` and `Content-Type: application/json` for JSON bodies. Use HTTPS outside local development. Send `Authorization: Bearer <access JWT>` for CUSTOMER and ADMIN routes. Roles are exclusive. Public routes require no credentials. Owners are identified by the verified session, never by body fields.
 
-Login and refresh return an access token and set the `refresh` cookie with HttpOnly, Secure, SameSite=Strict and Path=/api/v1/auth. Keep access tokens in memory. The access lifetime is 15 minutes (`expiresIn` in seconds), subject to the live session's absolute seven-day deadline. For a local HTTP-only loopback setup, allow a development-only Secure flag exception. Require an exact allowed `Origin` on browser authentication POSTs and always require it for refresh and logout. Refresh rotates the cookie, logout clears it. A verified stale refresh revokes the session. Return `Cache-Control: no-store` on private responses and `X-Request-Id` on every response.
+Login and refresh return an access token and set the `refresh` cookie with HttpOnly, Secure, SameSite=Strict and Path=/api/v1/auth. Keep access tokens in memory. The access lifetime is 15 minutes (`expiresIn` in seconds), subject to the live session's absolute seven-day deadline. For a local HTTP-only loopback setup, allow a development-only Secure flag exception. Require an exact allowlisted `Origin` on every auth POST, including requests from Postman. Refresh rotates the cookie, logout clears it. A verified stale refresh revokes the session. Return `Cache-Control: no-store` on private responses and `X-Request-Id` on every response.
 
-Reject unknown fields and malformed identifiers. Wire IDs are 24 hex characters. Return UTC ISO 8601 dates with a Z suffix and integer INR paise. A nullable field is present with null. Map database `_id` to `id`. Omit hashes, internal revisions and search keys.
+Registration and login reject unexpected fields. Registration requires a trimmed name (1–100), email and password. Login accepts only email and password. Trim and lowercase emails. Preserve passwords exactly, with 12–128 Unicode code points. Logout accepts a missing cookie and still clears it. Logout-all requires Bearer authentication. The default per-IP limits per minute are five registrations, ten logins and thirty refresh attempts. Limit responses include `Retry-After` in seconds. See [examples and cookie handling](AUTHENTICATION.md).
+
+Reject malformed identifiers. Wire IDs are 24 hex characters. Return UTC ISO 8601 dates with a Z suffix and integer INR paise. A nullable field is present with null. Map database `_id` to `id`. Omit hashes, internal revisions and search keys.
 
 ## Operations
 
@@ -26,10 +28,12 @@ Each row specifies the successful response inside `data`. A dash indicates no re
 |---|---|---|---|
 | GET /health | Public | — | 200 Liveness |
 | GET /health/ready | Public | — | 200 Readiness |
-| POST /auth/register | Public | email, password | 201 User |
+| POST /auth/register | Public | name, email, password | 201 User |
 | POST /auth/login | Public | email, password | 200 Login |
 | POST /auth/refresh | Refresh cookie | — | 200 Login |
-| POST /auth/logout | Refresh cookie | — | 200 Logout |
+| POST /auth/logout | Optional refresh cookie | — | 200 Logout |
+| POST /auth/logout-all | Bearer, either role | — | 200 Logout |
+| GET /auth/me | Bearer, either role | — | 200 User |
 | GET /products | Public | — | 200 Product list |
 | GET /products/{id} | Public | — | 200 Product |
 | POST /products | ADMIN | sku, name, priceMinor | 201 Product |
@@ -172,7 +176,9 @@ paths:
     post:
       operationId: register
       security: []
-      requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/Credentials' }}}}
+      parameters:
+        - { $ref: '#/components/parameters/Origin' }
+      requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/Registration' }}}}
       responses:
         '201': { $ref: '#/components/responses/UserResult' }
         default: { $ref: '#/components/responses/Failure' }
@@ -180,6 +186,8 @@ paths:
     post:
       operationId: login
       security: []
+      parameters:
+        - { $ref: '#/components/parameters/Origin' }
       requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/Credentials' }}}}
       responses:
         '200': { $ref: '#/components/responses/LoginResult' }
@@ -196,7 +204,23 @@ paths:
   /auth/logout:
     post:
       operationId: logout
-      security: [{refreshCookie: []}]
+      security: [{refreshCookie: []}, {}]
+      parameters:
+        - { $ref: '#/components/parameters/Origin' }
+      responses:
+        '200': { $ref: '#/components/responses/LogoutResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /auth/me:
+    get:
+      operationId: currentUser
+      security: [{bearer: []}]
+      responses:
+        '200': { $ref: '#/components/responses/UserResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /auth/logout-all:
+    post:
+      operationId: logoutAll
+      security: [{bearer: []}]
       parameters:
         - { $ref: '#/components/parameters/Origin' }
       responses:
@@ -545,6 +569,8 @@ components:
               data: { $ref: '#/components/schemas/Stats' }
     Failure:
       description: Request failed with a documented error code
+      headers:
+        Retry-After: {description: Seconds until retry for a 429 response, schema: {type: integer, minimum: 1}}
       content: {application/json: {schema: { $ref: '#/components/schemas/Failure' }}}
   schemas:
     Liveness:
@@ -586,6 +612,14 @@ components:
     Sku: {type: string, pattern: '^[A-Z0-9-]{1,40}$'}
     Name: {type: string, minLength: 1, maxLength: 120}
     Reason: {type: string, minLength: 1, maxLength: 200}
+    Registration:
+      type: object
+      additionalProperties: false
+      required: [name, email, password]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        email: { $ref: '#/components/schemas/Email' }
+        password: {type: string, minLength: 12, maxLength: 128, writeOnly: true}
     Credentials:
       type: object
       additionalProperties: false
@@ -596,8 +630,9 @@ components:
     User:
       type: object
       additionalProperties: false
-      required: [id, email, role]
+      required: [id, name, email, role]
       properties:
+        name: {type: string, minLength: 1, maxLength: 100}
         id: { $ref: '#/components/schemas/Id' }
         email: { $ref: '#/components/schemas/Email' }
         role: {type: string, enum: [CUSTOMER, ADMIN]}
