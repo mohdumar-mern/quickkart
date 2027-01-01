@@ -4,6 +4,7 @@ import { maxInt } from './product.validation';
 
 const schema = new Schema(
   {
+    demoSeed: { type: Boolean, immutable: true },
     sku: { type: String, required: true, immutable: true, match: /^[A-Z0-9-]{1,40}$/ },
     slug: { type: String, required: true, immutable: true },
     name: { type: String, required: true, maxlength: 120 },

@@ -14,6 +14,7 @@ export function createApp(
   checks: HealthChecks,
   auth?: express.Router,
   products?: express.Router,
+  inventory?: express.Router,
 ) {
   const app = express();
   app.disable('x-powered-by');
@@ -24,7 +25,7 @@ export function createApp(
     cors({
       origin: config.CORS_ORIGINS,
       credentials: true,
-      exposedHeaders: ['X-Request-Id', 'Retry-After'],
+      exposedHeaders: ['X-Request-Id', 'Retry-After', 'Idempotency-Replayed'],
     }),
   );
   app.use(express.json({ limit: '64kb' }));
@@ -35,6 +36,7 @@ export function createApp(
   app.use(createRoutes(config.API_VERSION, checks));
   if (auth) app.use(`/api/${config.API_VERSION}/auth`, auth);
   if (products) app.use(`/api/${config.API_VERSION}`, products);
+  if (inventory) app.use(`/api/${config.API_VERSION}`, inventory);
   app.use(notFound);
   app.use(errorHandler);
   return app;
