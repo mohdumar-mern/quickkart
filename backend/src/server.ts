@@ -7,6 +7,8 @@ import { createLogger } from './infrastructure/logger/logger';
 import { createRedisClient } from './infrastructure/redis/client';
 import { createAuth } from './modules/auth/auth.service';
 import { authRoutes } from './modules/auth/auth.routes';
+import { productRoutes } from './modules/products/product.routes';
+import { createProducts } from './modules/products/product.service';
 
 function drain(server: Server): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -35,6 +37,9 @@ function run(config: Config) {
     const auth = await createAuth(config, db);
     if (signal.aborted) return;
     logger.info('Authentication indexes initialized');
+    const products = await createProducts(db);
+    if (signal.aborted) return;
+    logger.info('Product indexes initialized');
     void redis.connect();
     const app = createApp(
       config,
@@ -45,6 +50,7 @@ function run(config: Config) {
         isStopping: () => signal.aborted,
       },
       authRoutes(config, auth, redis.client),
+      productRoutes(auth, products),
     );
     server = createServer(app);
     server.on('error', () => stop('HTTP server error', 1));

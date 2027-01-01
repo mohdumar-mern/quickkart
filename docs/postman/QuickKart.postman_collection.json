@@ -1,542 +1,2047 @@
 {
   "info": {
     "_postman_id": "ec12719a-015b-4610-9761-4a4aa9d9fb67",
-    "name": "QuickKart · Phase 03",
-    "description": "Select QuickKart local, supply a fresh email and password locally and enable the cookie jar. Run in order.",
+    "name": "QuickKart · Phase 04",
+    "description": "Run folders in order with a fresh customer, existing local admin and cookie jar enabled. Keep all credentials local. See docs/PRODUCTS.md.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
-      "name": "Health",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "Accept",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/health",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "health"
-          ]
-        }
-      },
-      "event": [
+      "name": "01 — Health",
+      "item": [
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Expected status', () => pm.response.to.have.status(200));",
-              "const { data: payload, requestId } = pm.response.json();",
-              "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
-              "pm.test('Process status', () => pm.expect(payload.status).to.equal('alive'));"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "Readiness",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "Accept",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/health/ready",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "health",
-            "ready"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Expected status', () => pm.response.to.have.status(200));",
-              "const { data: payload, requestId } = pm.response.json();",
-              "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
-              "pm.test('Process status', () => pm.expect(payload.status).to.equal('ready'));"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "Register",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Accept",
-            "value": "application/json"
-          },
-          {
-            "key": "Origin",
-            "value": "{{origin}}"
-          },
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/api/v1/auth/register",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "register"
-          ]
-        },
-        "body": {
-          "mode": "raw",
-          "raw": "{{authBody}}",
-          "options": {
-            "raw": {
-              "language": "json"
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
             }
-          }
-        }
-      },
-      "event": [
-        {
-          "listen": "prerequest",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "const input = { email: pm.environment.get('email'), password: pm.environment.get('password') };",
-              "input.name = pm.environment.get('name');",
-              "pm.variables.set('authBody', JSON.stringify(input));"
-            ]
-          }
-        },
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Expected status', () => pm.response.to.have.status(201));",
-              "const { data: payload, requestId } = pm.response.json();",
-              "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
-              "const profile = payload;",
-              "pm.test('Safe customer profile', () => {",
-              "  pm.expect(profile.email).to.equal(pm.environment.get('email').trim().toLowerCase());",
-              "  pm.expect(profile.role).to.equal('CUSTOMER');",
-              "  pm.expect(profile).not.to.have.property('passwordHash');",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "Login",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Accept",
-            "value": "application/json"
           },
-          {
-            "key": "Origin",
-            "value": "{{origin}}"
-          },
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/api/v1/auth/login",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "login"
-          ]
-        },
-        "body": {
-          "mode": "raw",
-          "raw": "{{authBody}}",
-          "options": {
-            "raw": {
-              "language": "json"
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Process status', () => pm.expect(payload.status).to.equal('alive'));"
+                ]
+              }
             }
-          }
-        }
-      },
-      "event": [
-        {
-          "listen": "prerequest",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "const input = { email: pm.environment.get('email'), password: pm.environment.get('password') };",
-              "pm.variables.set('authBody', JSON.stringify(input));"
-            ]
-          }
-        },
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Expected status', () => pm.response.to.have.status(200));",
-              "const { data: payload, requestId } = pm.response.json();",
-              "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
-              "const profile = payload.user;",
-              "pm.test('Safe customer profile', () => {",
-              "  pm.expect(profile.email).to.equal(pm.environment.get('email').trim().toLowerCase());",
-              "  pm.expect(profile.role).to.equal('CUSTOMER');",
-              "  pm.expect(profile).not.to.have.property('passwordHash');",
-              "});",
-              "pm.test('Access grant and HttpOnly cookie', () => {",
-              "  pm.expect(payload.accessToken).to.be.a('string');",
-              "  pm.expect(payload.expiresIn).to.be.above(0);",
-              "  pm.expect(payload).not.to.have.property('refreshToken');",
-              "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('HttpOnly');",
-              "});",
-              "if (payload.accessToken) pm.environment.set('accessToken', payload.accessToken);"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "Current user",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "Accept",
-            "value": "application/json"
-          },
-          {
-            "key": "Authorization",
-            "value": "Bearer {{accessToken}}"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/api/v1/auth/me",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "me"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Expected status', () => pm.response.to.have.status(200));",
-              "const { data: payload, requestId } = pm.response.json();",
-              "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
-              "const profile = payload;",
-              "pm.test('Safe customer profile', () => {",
-              "  pm.expect(profile.email).to.equal(pm.environment.get('email').trim().toLowerCase());",
-              "  pm.expect(profile.role).to.equal('CUSTOMER');",
-              "  pm.expect(profile).not.to.have.property('passwordHash');",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "Refresh token",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Accept",
-            "value": "application/json"
-          },
-          {
-            "key": "Origin",
-            "value": "{{origin}}"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/api/v1/auth/refresh",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "refresh"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Expected status', () => pm.response.to.have.status(200));",
-              "const { data: payload, requestId } = pm.response.json();",
-              "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
-              "const profile = payload.user;",
-              "pm.test('Safe customer profile', () => {",
-              "  pm.expect(profile.email).to.equal(pm.environment.get('email').trim().toLowerCase());",
-              "  pm.expect(profile.role).to.equal('CUSTOMER');",
-              "  pm.expect(profile).not.to.have.property('passwordHash');",
-              "});",
-              "pm.test('Access grant and HttpOnly cookie', () => {",
-              "  pm.expect(payload.accessToken).to.be.a('string');",
-              "  pm.expect(payload.expiresIn).to.be.above(0);",
-              "  pm.expect(payload).not.to.have.property('refreshToken');",
-              "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('HttpOnly');",
-              "});",
-              "if (payload.accessToken) pm.environment.set('accessToken', payload.accessToken);"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "Current user after rotation",
-      "request": {
-        "method": "GET",
-        "header": [
-          {
-            "key": "Accept",
-            "value": "application/json"
-          },
-          {
-            "key": "Authorization",
-            "value": "Bearer {{accessToken}}"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/api/v1/auth/me",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "me"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Expected status', () => pm.response.to.have.status(200));",
-              "const { data: payload, requestId } = pm.response.json();",
-              "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
-              "const profile = payload;",
-              "pm.test('Safe customer profile', () => {",
-              "  pm.expect(profile.email).to.equal(pm.environment.get('email').trim().toLowerCase());",
-              "  pm.expect(profile.role).to.equal('CUSTOMER');",
-              "  pm.expect(profile).not.to.have.property('passwordHash');",
-              "});"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "Logout",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Accept",
-            "value": "application/json"
-          },
-          {
-            "key": "Origin",
-            "value": "{{origin}}"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/api/v1/auth/logout",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "logout"
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Expected status', () => pm.response.to.have.status(200));",
-              "const { data: payload, requestId } = pm.response.json();",
-              "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
-              "pm.test('Logged out', () => pm.expect(payload.loggedOut).to.equal(true));",
-              "if (payload && payload.loggedOut) pm.environment.unset('accessToken');"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "Login again",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Accept",
-            "value": "application/json"
-          },
-          {
-            "key": "Origin",
-            "value": "{{origin}}"
-          },
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/api/v1/auth/login",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "login"
           ]
         },
-        "body": {
-          "mode": "raw",
-          "raw": "{{authBody}}",
-          "options": {
-            "raw": {
-              "language": "json"
+        {
+          "name": "Readiness",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/health/ready",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "ready"
+              ]
             }
-          }
-        }
-      },
-      "event": [
-        {
-          "listen": "prerequest",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "const input = { email: pm.environment.get('email'), password: pm.environment.get('password') };",
-              "pm.variables.set('authBody', JSON.stringify(input));"
-            ]
-          }
-        },
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Expected status', () => pm.response.to.have.status(200));",
-              "const { data: payload, requestId } = pm.response.json();",
-              "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
-              "const profile = payload.user;",
-              "pm.test('Safe customer profile', () => {",
-              "  pm.expect(profile.email).to.equal(pm.environment.get('email').trim().toLowerCase());",
-              "  pm.expect(profile.role).to.equal('CUSTOMER');",
-              "  pm.expect(profile).not.to.have.property('passwordHash');",
-              "});",
-              "pm.test('Access grant and HttpOnly cookie', () => {",
-              "  pm.expect(payload.accessToken).to.be.a('string');",
-              "  pm.expect(payload.expiresIn).to.be.above(0);",
-              "  pm.expect(payload).not.to.have.property('refreshToken');",
-              "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('HttpOnly');",
-              "});",
-              "if (payload.accessToken) pm.environment.set('accessToken', payload.accessToken);"
-            ]
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Process status', () => pm.expect(payload.status).to.equal('ready'));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
     {
-      "name": "Logout all",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Accept",
-            "value": "application/json"
+      "name": "02 — Authentication",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{authBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
-          {
-            "key": "Origin",
-            "value": "{{origin}}"
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const input = { email: pm.environment.get('email'), password: pm.environment.get('password') };",
+                  "input.name = pm.environment.get('name');",
+                  "pm.variables.set('authBody', JSON.stringify(input));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(201));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const profile = payload;",
+                  "pm.test('Safe customer profile', () => {",
+                  "  pm.expect(profile.email).to.equal(pm.environment.get('email').trim().toLowerCase());",
+                  "  pm.expect(profile.role).to.equal('CUSTOMER');",
+                  "  pm.expect(profile).not.to.have.property('passwordHash');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{authBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
-          {
-            "key": "Authorization",
-            "value": "Bearer {{accessToken}}"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/api/v1/auth/logout-all",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "auth",
-            "logout-all"
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const input = { email: pm.environment.get('email'), password: pm.environment.get('password') };",
+                  "pm.variables.set('authBody', JSON.stringify(input));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const profile = payload.user;",
+                  "pm.test('Safe customer profile', () => {",
+                  "  pm.expect(profile.email).to.equal(pm.environment.get('email').trim().toLowerCase());",
+                  "  pm.expect(profile.role).to.equal('CUSTOMER');",
+                  "  pm.expect(profile).not.to.have.property('passwordHash');",
+                  "});",
+                  "pm.test('Access grant and HttpOnly cookie', () => {",
+                  "  pm.expect(payload.accessToken).to.be.a('string');",
+                  "  pm.expect(payload.expiresIn).to.be.above(0);",
+                  "  pm.expect(payload).not.to.have.property('refreshToken');",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('HttpOnly');",
+                  "});",
+                  "if (payload.accessToken) pm.environment.set('accessToken', payload.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Current user",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const profile = payload;",
+                  "pm.test('Safe customer profile', () => {",
+                  "  pm.expect(profile.email).to.equal(pm.environment.get('email').trim().toLowerCase());",
+                  "  pm.expect(profile.role).to.equal('CUSTOMER');",
+                  "  pm.expect(profile).not.to.have.property('passwordHash');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const profile = payload.user;",
+                  "pm.test('Safe customer profile', () => {",
+                  "  pm.expect(profile.email).to.equal(pm.environment.get('email').trim().toLowerCase());",
+                  "  pm.expect(profile.role).to.equal('CUSTOMER');",
+                  "  pm.expect(profile).not.to.have.property('passwordHash');",
+                  "});",
+                  "pm.test('Access grant and HttpOnly cookie', () => {",
+                  "  pm.expect(payload.accessToken).to.be.a('string');",
+                  "  pm.expect(payload.expiresIn).to.be.above(0);",
+                  "  pm.expect(payload).not.to.have.property('refreshToken');",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('HttpOnly');",
+                  "});",
+                  "if (payload.accessToken) pm.environment.set('accessToken', payload.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Current user after rotation",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const profile = payload;",
+                  "pm.test('Safe customer profile', () => {",
+                  "  pm.expect(profile.email).to.equal(pm.environment.get('email').trim().toLowerCase());",
+                  "  pm.expect(profile.role).to.equal('CUSTOMER');",
+                  "  pm.expect(profile).not.to.have.property('passwordHash');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Logged out', () => pm.expect(payload.loggedOut).to.equal(true));",
+                  "if (payload && payload.loggedOut) pm.environment.unset('accessToken');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login again",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{authBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const input = { email: pm.environment.get('email'), password: pm.environment.get('password') };",
+                  "pm.variables.set('authBody', JSON.stringify(input));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const profile = payload.user;",
+                  "pm.test('Safe customer profile', () => {",
+                  "  pm.expect(profile.email).to.equal(pm.environment.get('email').trim().toLowerCase());",
+                  "  pm.expect(profile.role).to.equal('CUSTOMER');",
+                  "  pm.expect(profile).not.to.have.property('passwordHash');",
+                  "});",
+                  "pm.test('Access grant and HttpOnly cookie', () => {",
+                  "  pm.expect(payload.accessToken).to.be.a('string');",
+                  "  pm.expect(payload.expiresIn).to.be.above(0);",
+                  "  pm.expect(payload).not.to.have.property('refreshToken');",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('HttpOnly');",
+                  "});",
+                  "if (payload.accessToken) pm.environment.set('accessToken', payload.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout all",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout-all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout-all"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Logged out', () => pm.expect(payload.loggedOut).to.equal(true));",
+                  "if (payload && payload.loggedOut) pm.environment.unset('accessToken');"
+                ]
+              }
+            }
           ]
         }
-      },
-      "event": [
+      ]
+    },
+    {
+      "name": "03 — Public Products",
+      "item": [
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Expected status', () => pm.response.to.have.status(200));",
-              "const { data: payload, requestId } = pm.response.json();",
-              "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
-              "pm.test('Logged out', () => pm.expect(payload.loggedOut).to.equal(true));",
-              "if (payload && payload.loggedOut) pm.environment.unset('accessToken');"
-            ]
-          }
+          "name": "List products",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Public page', () => { pm.expect(payload).to.be.an('array'); pm.expect(meta.hasNext).to.be.a('boolean'); payload.forEach(p => { ['status','createdBy','updatedBy','archivedAt','_id','revision'].forEach(k => pm.expect(p).not.to.have.property(k)); }); });",
+                  "pm.test('Defaults', () => { pm.expect(meta.page).to.equal(1); pm.expect(meta.limit).to.equal(20); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Search products",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products?search=iphone",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "iphone"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Public page', () => { pm.expect(payload).to.be.an('array'); pm.expect(meta.hasNext).to.be.a('boolean'); payload.forEach(p => { ['status','createdBy','updatedBy','archivedAt','_id','revision'].forEach(k => pm.expect(p).not.to.have.property(k)); }); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Filter by category",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products?category=smartphones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "category",
+                  "value": "smartphones"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Public page', () => { pm.expect(payload).to.be.an('array'); pm.expect(meta.hasNext).to.be.a('boolean'); payload.forEach(p => { ['status','createdBy','updatedBy','archivedAt','_id','revision'].forEach(k => pm.expect(p).not.to.have.property(k)); }); });",
+                  "pm.test('Category', () => { payload.forEach(p => pm.expect(p.category.toLowerCase()).to.equal('smartphones')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Filter by brand",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products?brand=apple",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "brand",
+                  "value": "apple"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Public page', () => { pm.expect(payload).to.be.an('array'); pm.expect(meta.hasNext).to.be.a('boolean'); payload.forEach(p => { ['status','createdBy','updatedBy','archivedAt','_id','revision'].forEach(k => pm.expect(p).not.to.have.property(k)); }); });",
+                  "pm.test('Brand', () => { payload.forEach(p => pm.expect(p.brand.toLowerCase()).to.equal('apple')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Filter by price range",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products?minPrice=100000&maxPrice=10000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "minPrice",
+                  "value": "100000"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "10000000"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Public page', () => { pm.expect(payload).to.be.an('array'); pm.expect(meta.hasNext).to.be.a('boolean'); payload.forEach(p => { ['status','createdBy','updatedBy','archivedAt','_id','revision'].forEach(k => pm.expect(p).not.to.have.property(k)); }); });",
+                  "pm.test('Paise', () => { payload.forEach(p => pm.expect(p.priceMinor).to.be.within(100000,10000000)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sort products",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products?sortBy=price&sortOrder=desc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "sortBy",
+                  "value": "price"
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Public page', () => { pm.expect(payload).to.be.an('array'); pm.expect(meta.hasNext).to.be.a('boolean'); payload.forEach(p => { ['status','createdBy','updatedBy','archivedAt','_id','revision'].forEach(k => pm.expect(p).not.to.have.property(k)); }); });",
+                  "pm.test('Descending prices', () => { payload.slice(1).forEach((p,i) => pm.expect(p.priceMinor).to.be.at.most(payload[i].priceMinor)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pagination",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products?page=2&limit=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "2"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Public page', () => { pm.expect(payload).to.be.an('array'); pm.expect(meta.hasNext).to.be.a('boolean'); payload.forEach(p => { ['status','createdBy','updatedBy','archivedAt','_id','revision'].forEach(k => pm.expect(p).not.to.have.property(k)); }); });",
+                  "pm.test('Second page', () => { pm.expect(meta.page).to.equal(2); pm.expect(meta.limit).to.equal(5); pm.expect(payload.length).to.be.at.most(5); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 — Admin Products",
+      "item": [
+        {
+          "name": "Admin login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{authBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.unset('adminAccessToken');",
+                  "pm.variables.set('authBody', JSON.stringify({email:pm.environment.get('adminEmail'),password:pm.environment.get('adminPassword')}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const profile = payload.user;",
+                  "pm.test('Safe admin profile', () => {",
+                  "  pm.expect(profile.email).to.equal(pm.environment.get('adminEmail').trim().toLowerCase());",
+                  "  pm.expect(profile.role).to.equal('ADMIN');",
+                  "  pm.expect(profile).not.to.have.property('passwordHash');",
+                  "});",
+                  "pm.test('Access grant and HttpOnly cookie', () => {",
+                  "  pm.expect(payload.accessToken).to.be.a('string');",
+                  "  pm.expect(payload.expiresIn).to.be.above(0);",
+                  "  pm.expect(payload).not.to.have.property('refreshToken');",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('HttpOnly');",
+                  "});",
+                  "if (payload.accessToken) pm.environment.set('adminAccessToken', payload.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create product",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Apple iPhone 16\",\n  \"sku\": \"{{productSku}}\",\n  \"description\": \"128GB\",\n  \"category\": \"Smartphones\",\n  \"brand\": \"Apple\",\n  \"priceMinor\": 6999900,\n  \"currency\": \"INR\",\n  \"images\": [\n    \"https://example.com/iphone16.webp\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.unset('productId');",
+                  "pm.environment.set('productSku','PM-'+pm.variables.replaceIn('{{$guid}}').toUpperCase());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(201));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Created active product', () => { pm.expect(payload.status).to.equal('ACTIVE'); pm.expect(payload.sku).to.equal(pm.environment.get('productSku')); pm.expect(payload.id).to.match(/^[a-f0-9]{24}$/); pm.expect(payload.createdBy).to.equal(payload.updatedBy); pm.environment.set('productId',payload.id); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update product",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products",
+                "{{productId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"priceMinor\": 6899900\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Updated price', () => { pm.expect(payload.id).to.equal(pm.environment.get('productId')); pm.expect(payload.sku).to.equal(pm.environment.get('productSku')); pm.expect(payload.priceMinor).to.equal(6899900); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get product details",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "{{productId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Public detail', () => { pm.expect(payload.id).to.equal(pm.environment.get('productId')); pm.expect(payload.sku).to.equal(pm.environment.get('productSku')); pm.expect(payload).not.to.have.property('createdBy'); pm.expect(payload.priceMinor).to.equal(6899900); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Find created SKU",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products?search={{productSku}}&brand=apple&category=smartphones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "{{productSku}}"
+                },
+                {
+                  "key": "brand",
+                  "value": "apple"
+                },
+                {
+                  "key": "category",
+                  "value": "smartphones"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Public page', () => { pm.expect(payload).to.be.an('array'); pm.expect(meta.hasNext).to.be.a('boolean'); payload.forEach(p => { ['status','createdBy','updatedBy','archivedAt','_id','revision'].forEach(k => pm.expect(p).not.to.have.property(k)); }); });",
+                  "pm.test('Created SKU visible', () => { pm.expect(payload.map(p=>p.id)).to.include(pm.environment.get('productId')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Archive product",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products",
+                "{{productId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Archived', () => { pm.expect(payload.id).to.equal(pm.environment.get('productId')); pm.expect(payload.sku).to.equal(pm.environment.get('productSku')); pm.expect(payload.status).to.equal('ARCHIVED'); pm.expect(payload.archivedAt).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Archived detail is hidden",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "{{productId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(404));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Safe error', () => { pm.expect(failure.code).to.equal('NOT_FOUND'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Archived SKU is hidden",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products?search={{productSku}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "{{productSku}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Public page', () => { pm.expect(payload).to.be.an('array'); pm.expect(meta.hasNext).to.be.a('boolean'); payload.forEach(p => { ['status','createdBy','updatedBy','archivedAt','_id','revision'].forEach(k => pm.expect(p).not.to.have.property(k)); }); });",
+                  "pm.test('Hidden from search', () => { pm.expect(payload).to.be.empty; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List archived products",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products?status=ARCHIVED&search={{productSku}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "ARCHIVED"
+                },
+                {
+                  "key": "search",
+                  "value": "{{productSku}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Admin visibility', () => { pm.expect(payload[0].id).to.equal(pm.environment.get('productId')); pm.expect(payload[0].status).to.equal('ARCHIVED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Restore product",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products/{{productId}}/restore",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products",
+                "{{productId}}",
+                "restore"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Restored', () => { pm.expect(payload.id).to.equal(pm.environment.get('productId')); pm.expect(payload.sku).to.equal(pm.environment.get('productSku')); pm.expect(payload.status).to.equal('ACTIVE'); pm.expect(payload.archivedAt).to.equal(null); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verify restored product",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "{{productId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Public detail', () => { pm.expect(payload.id).to.equal(pm.environment.get('productId')); pm.expect(payload.sku).to.equal(pm.environment.get('productSku')); pm.expect(payload).not.to.have.property('createdBy'); pm.expect(payload.priceMinor).to.equal(6899900); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Logged out', () => pm.expect(payload.loggedOut).to.equal(true));",
+                  "if (payload && payload.loggedOut) pm.environment.unset('adminAccessToken');"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 — Negative Tests",
+      "item": [
+        {
+          "name": "Anonymous admin request",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(401));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Safe error', () => { pm.expect(failure.code).to.equal('UNAUTHENTICATED'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Public archive filter denied",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products?status=ARCHIVED",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "ARCHIVED"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Safe error', () => { pm.expect(failure.code).to.equal('VALIDATION_ERROR'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid range",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products?minPrice=2&maxPrice=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "minPrice",
+                  "value": "2"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Safe error', () => { pm.expect(failure.code).to.equal('VALIDATION_ERROR'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Customer login for permission check",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{authBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const input = { email: pm.environment.get('email'), password: pm.environment.get('password') };",
+                  "pm.variables.set('authBody', JSON.stringify(input));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const profile = payload.user;",
+                  "pm.test('Safe customer profile', () => {",
+                  "  pm.expect(profile.email).to.equal(pm.environment.get('email').trim().toLowerCase());",
+                  "  pm.expect(profile.role).to.equal('CUSTOMER');",
+                  "  pm.expect(profile).not.to.have.property('passwordHash');",
+                  "});",
+                  "pm.test('Access grant and HttpOnly cookie', () => {",
+                  "  pm.expect(payload.accessToken).to.be.a('string');",
+                  "  pm.expect(payload.expiresIn).to.be.above(0);",
+                  "  pm.expect(payload).not.to.have.property('refreshToken');",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('HttpOnly');",
+                  "});",
+                  "if (payload.accessToken) pm.environment.set('accessToken', payload.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Customer denied admin listing",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(403));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Safe error', () => { pm.expect(failure.code).to.equal('FORBIDDEN'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Customer logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Logged out', () => pm.expect(payload.loggedOut).to.equal(true));",
+                  "if (payload && payload.loggedOut) pm.environment.unset('accessToken');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin login for validation checks",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{authBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.unset('adminAccessToken');",
+                  "pm.variables.set('authBody', JSON.stringify({email:pm.environment.get('adminEmail'),password:pm.environment.get('adminPassword')}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const profile = payload.user;",
+                  "pm.test('Safe admin profile', () => {",
+                  "  pm.expect(profile.email).to.equal(pm.environment.get('adminEmail').trim().toLowerCase());",
+                  "  pm.expect(profile.role).to.equal('ADMIN');",
+                  "  pm.expect(profile).not.to.have.property('passwordHash');",
+                  "});",
+                  "pm.test('Access grant and HttpOnly cookie', () => {",
+                  "  pm.expect(payload.accessToken).to.be.a('string');",
+                  "  pm.expect(payload.expiresIn).to.be.above(0);",
+                  "  pm.expect(payload).not.to.have.property('refreshToken');",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('HttpOnly');",
+                  "});",
+                  "if (payload.accessToken) pm.environment.set('adminAccessToken', payload.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Duplicate SKU",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Apple iPhone 16\",\n  \"sku\": \"{{productSku}}\",\n  \"description\": \"128GB\",\n  \"category\": \"Smartphones\",\n  \"brand\": \"Apple\",\n  \"priceMinor\": 6999900,\n  \"currency\": \"INR\",\n  \"images\": [\n    \"https://example.com/iphone16.webp\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(409));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Safe error', () => { pm.expect(failure.code).to.equal('SKU_TAKEN'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid price",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products",
+                "{{productId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"priceMinor\": -1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Safe error', () => { pm.expect(failure.code).to.equal('VALIDATION_ERROR'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject stock injection",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products",
+                "{{productId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stock\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Safe error', () => { pm.expect(failure.code).to.equal('VALIDATION_ERROR'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "End admin checks",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Logged out', () => pm.expect(payload.loggedOut).to.equal(true));",
+                  "if (payload && payload.loggedOut) pm.environment.unset('adminAccessToken');"
+                ]
+              }
+            }
+          ]
         }
       ]
     }

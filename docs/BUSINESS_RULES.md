@@ -6,7 +6,7 @@ These rules define the proposed MVP. The [service design](LLD.md) implements the
 
 | ID | Rule |
 |---|---|
-| BR-001 | Each product starts with one general bucket at zero. Its available units are unallocated. Only signed, nonzero admin adjustments with a reason change total supply. A removal may use only general available units. |
+| BR-001 | From Phase 05, initialize one general bucket at zero for each product, including a backfill for Phase 04 products. Its available units are unallocated. Only signed, nonzero admin adjustments with a reason change total supply. A removal may use only general available units. |
 | BR-002 | Creating a sale transfers its positive allocation from general available to a new sale bucket in one transaction. Multiple sales can share a product but never share units. There is no general-stock checkout. |
 | BR-003 | Every bucket holds nonnegative integers `available`, `reserved` and `sold`. General reserved and sold are always zero. For each product, sum of all three counters across all buckets equals cumulative signed adjustments. Never add the original allocation to this sum. |
 | BR-004 | One pending order accounts for one reserved unit. One confirmed order accounts for one sold unit. Cancelled and expired orders account for neither. Each change to stock and its append-only movement commit together. |
@@ -37,6 +37,20 @@ For a positive quantity `n`, deltas are relative to committed stock. A dash mean
 | BR-011 | Quantity is exactly one. Per customer and sale, at most one order may be in the combined set `PENDING_PAYMENT` and `CONFIRMED`. Confirmation consumes the entitlement permanently. Separate sales have separate limits. |
 | BR-012 | A cancelled or expired order permits another attempt with a fresh key during the same active sale if stock remains. If a prior pending order is already due, expire it in its own transaction before attempting the new reservation. Recheck eligibility after cleanup. |
 | BR-013 | A reservation lasts exactly 600,000 ms from `createdAt`. Confirmation and cancellation require `now < expiresAt`. At equality expiration wins. A valid hold can be confirmed or cancelled after sale end, including after archival. |
+
+## Product lifecycle
+
+BR-025 implements [Phase 04 catalog rules](PRODUCTS.md). Only an active ADMIN with a live session can create or edit products, archive, restore or read the admin list. Keep the uppercase SKU and generated slug unique and immutable across both states. BR-006 applies to list prices. An edit requires ACTIVE and the same revision used for validation. Archive sets ARCHIVED and a UTC timestamp. Restore sets ACTIVE and clears the timestamp. Repeating the current state preserves audit fields. Public reads include ACTIVE only.
+
+```mermaid
+stateDiagram-v2
+    [*] --> ACTIVE : create
+    ACTIVE --> ACTIVE : edit
+    ACTIVE --> ARCHIVED : archive
+    ARCHIVED --> ACTIVE : restore
+```
+
+BR-008's sale check applies once sales exist. Phase 04 writes only product metadata. Archival will preserve outstanding holds under BR-013.
 
 ## Order lifecycle
 
@@ -84,6 +98,6 @@ stateDiagram-v2
 | BR-021 | Redis and cached availability cannot authorize a purchase or release. A queue failure after commit leaves the order valid. Rebuild missing delayed jobs from pending orders and process overdue rows directly even during a Redis outage. |
 | BR-022 | Missing or inconsistent inventory during a transition aborts all its writes and raises an operational alert. Never clamp counters or compensate blindly. On uncertain commit, reconcile by key or order ID before retrying. Never issue a second purchase with a fresh key to resolve uncertainty. |
 | BR-023 | Only confirmed orders contribute to units sold and gross sales. Sum frozen order prices once per confirmed order. Exclude pending, expired and cancelled orders. |
-| BR-024 | Registration creates CUSTOMER accounts only. A trusted operator provisions the initial ADMIN. Rotate refresh credentials on every use, revoke that session on detected reuse or logout and reject expired or revoked sessions. |
+| BR-024 | Registration creates CUSTOMER accounts only. A trusted operator provisions the initial ADMIN. Only an existing ADMIN can receive an operator password reset, which revokes that account’s sessions in the same transaction. Rotate refresh credentials on every use, revoke that session on detected reuse or logout and reject expired or revoked sessions. |
 
 For executable acceptance scenarios planned against these rules, see [testing](TESTING.md).

@@ -1,6 +1,6 @@
 # Testing and evidence plan
 
-**Status** — Phase 02 foundation and Phase 03 authentication checks have run locally. Catalog, stock, order, worker and k6 scenarios remain planned. No throughput or latency result is claimed.
+**Status** — Foundation, authentication and Phase 04 catalog checks have run locally. Stock, order, worker and k6 scenarios remain planned. No throughput or latency result is claimed.
 
 ## Foundation checks
 
@@ -16,11 +16,34 @@ Run the same Jest commands above. The auth integration suite creates a unique `q
 |---|---|
 | Input and identity | Normalized duplicate registration has one winner. Role injection fails. Password characters survive validation. The admin CLI refuses an existing customer. |
 | Authentication and access | Invalid signature, issuer, audience, claims and expiry fail. Profiles omit credentials. Disabled users and revoked sessions fail. Role edits take effect on the next request. |
+| Admin reset | Verify hidden prompts, cancellation, confirmation, redirected input refusal, ADMIN-only updates, invalidation of old sessions and stale concurrent logins, preservation of other accounts and products, and rollback when revocation fails. Use only the disposable test replica-set database. |
 | Rotation and failure | Race two requests with the same cookie. Expect one 200 and one 401, two token rows and persistent REUSE revocation. A test-only unique constraint forces a successor insert failure. Verify rollback and retry with the original cookie. |
 | Logout and browser behavior | Check trusted origins, matching secure cookie attributes, repeated logout, invalidation of access and refresh credentials and logout-all isolation. |
 | Limits and outage | Share a limit across two routers with real Redis. Change forwarded IP headers and verify the limit holds. Disconnect the test client and verify the independent fallback still throttles. |
 
-The [manual collection](AUTHENTICATION.md) exercises the running HTTP API. Use disposable accounts only. Its standard successful run contains ten requests. Tests of owner checks for orders and admin catalog operations remain scheduled with those features.
+The [manual collection](AUTHENTICATION.md) exercises the running HTTP API. Use disposable accounts only. The original ten requests are in folders 01 and 02. Order ownership checks remain planned.
+
+## Product checks
+
+Use the same commands for [unit](../backend/tests/unit/products.test.ts) and [integration](../backend/tests/integration/products.test.ts) tests. Each catalog suite run creates a random database on the test replica set, guards its name and uses temporary customer and admin fixtures. It removes only that generated database. The seeder runs as a child process with an explicit fixture URI. Jest coverage does not instrument those child processes.
+
+| Criteria | Checks |
+|---|---|
+| FR-003, BR-006, BR-025 | Strict JSON, integer boundaries, normalized distinct images, immutable SKU and slug, audit references, real unique indexes and collection validation |
+| FR-003, BR-008 | Race duplicate SKUs and archive versus edit. Require one SKU winner, no edits after archive and read-only repeated transitions. Check SKU ownership and restored visibility |
+| FR-004 | Active-only projections, literal punctuation, prefix behavior, combined filters, stable ties, empty pages, metadata and bounds |
+| FR-002, BR-010, BR-024 | Missing, invalid, expired and revoked grants, disabled admins, customer denial and live admin access |
+| Development seed | Refuse production and non-admin identity. Run twice and preserve a pre-existing product |
+
+Follow the [Postman sequence](PRODUCTS.md#manual-verification) for HTTP smoke tests. A local Newman run against a disposable fixture completed 40 requests and 134 assertions. To inspect plans on a seeded test database use mongosh after selecting that database.
+
+```javascript
+db.products.getIndexes()
+db.products.find({status:"ACTIVE"}).sort({nameKey:1,_id:1}).limit(21).explain("executionStats")
+db.products.find({status:"ACTIVE",searchKeys:/^iph/}).sort({nameKey:1,_id:1}).limit(21).explain("executionStats")
+```
+
+With 30 demo products the default sort examined 21 keys and 21 documents for 21 rows. The search examined two keys and one document for one row. These observations verify plan selection on a small fixture. They provide no throughput estimate. Sale-dependent archival and availability scenarios below require future modules.
 
 ## Test environments
 

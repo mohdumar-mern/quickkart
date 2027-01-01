@@ -3,11 +3,17 @@ import { Schema, type Connection } from 'mongoose';
 const family = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
+    // Older families predate credential versioning and are revoked explicitly on reset.
+    passwordChangedAt: { type: Date, immutable: true },
     currentTokenId: { type: Schema.Types.ObjectId, required: true },
     createdAt: { type: Date, required: true, default: Date.now },
     expiresAt: { type: Date, required: true, immutable: true },
     revokedAt: { type: Date, default: null },
-    revocationReason: { type: String, enum: ['REUSE', 'LOGOUT', 'LOGOUT_ALL'], default: null },
+    revocationReason: {
+      type: String,
+      enum: ['REUSE', 'LOGOUT', 'LOGOUT_ALL', 'PASSWORD_RESET'],
+      default: null,
+    },
   },
   { versionKey: false, collection: 'refreshSessions' },
 );

@@ -1,8 +1,8 @@
 # QuickKart
 
-**Under development · Phase 03 · Authentication and session management**
+**Under development · Phase 04 · Product management and catalog**
 
-QuickKart is a flash-sale and inventory platform under development. Express serves health checks, customer registration, login, current user, refresh rotation and logout. MongoDB owns sessions and Redis shares rate limits across instances. Product, ordering, worker, frontend and load-test features are planned.
+QuickKart is a flash-sale and inventory platform under development. Express serves health checks, customer registration, login, current user, refresh rotation and logout. Visitors can search active products. Admins can create, edit, archive, restore and inspect products. MongoDB owns sessions and Redis shares rate limits across instances. Inventory, ordering, worker, frontend and load-test features are planned.
 
 ## The problem
 
@@ -18,7 +18,7 @@ A sale has one unit left. Two customers reserve it at once, one connection times
 
 ## Planned features
 
-Customers will browse products and timed discounts, reserve a unit, simulate payment or cancel, and review order history. Admins will manage products, adjust stock, allocate sale inventory, inspect movements and monitor orders and confirmed sales.
+Customers will browse timed discounts, reserve a unit, simulate payment or cancel, and review order history. Admins will adjust stock, allocate sale inventory, inspect movements and monitor orders and confirmed sales.
 
 ## Architecture
 
@@ -66,7 +66,11 @@ On Linux or macOS use `cd backend` for the directory change. The development run
 
 ### Try authentication
 
-Import the [Postman collection](docs/postman/QuickKart.postman_collection.json) and [local environment](docs/postman/QuickKart.local.postman_environment.json). Set a fresh test email and password locally. Follow the [authentication guide](docs/AUTHENTICATION.md) for refresh rotation, CSRF, operator provisioning and manual tests. Every auth POST requires a trusted Origin header. Keep access tokens in memory and let the cookie jar handle refresh tokens.
+Import the [Postman collection](docs/postman/QuickKart.postman_collection.json) and [local environment](docs/postman/QuickKart.local.postman_environment.json). Set a fresh test email and password locally. Follow the [authentication guide](docs/AUTHENTICATION.md) for refresh rotation, CSRF, operator provisioning and manual tests. To correct an existing administrator password, run `npm run admin:reset-password` from `backend/` in an interactive terminal. See the [PowerShell reset instructions](docs/AUTHENTICATION.md#reset-an-administrator-password). Every auth POST requires a trusted Origin header. Keep access tokens in memory and let the cookie jar handle refresh tokens.
+
+### Try the catalog
+
+Browse [active products](http://127.0.0.1:3000/api/v1/products) or [search by prefix](http://127.0.0.1:3000/api/v1/products?search=iphone&sortBy=price&sortOrder=asc). The list starts empty on a fresh database. Use an existing active ADMIN and run `npm run seed:products` from `backend/` with a temporary `ADMIN_EMAIL` in development. See [product setup and Postman sequence](docs/PRODUCTS.md). Prices use integer INR paise. Stock initialization, sale restrictions and availability are future work.
 
 ### Checks and diagnostics
 
@@ -92,6 +96,7 @@ If startup stalls, check `docker version`, `docker compose ps` and `docker compo
 | Start here | Purpose |
 |---|---|
 | [Product requirements](docs/PRD.md) | Users, scope and acceptance criteria |
+| [Products](docs/PRODUCTS.md) | Catalog, admin operations, seed data and Postman sequence |
 | [Authentication](docs/AUTHENTICATION.md) | Sessions, role checks, security decisions and Postman instructions |
 | [Business rules](docs/BUSINESS_RULES.md) | Stock accounting, sale windows and order decisions |
 | [High-level design](docs/HLD.md) | Components, deployment and failure handling |

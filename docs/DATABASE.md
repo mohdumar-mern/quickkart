@@ -7,7 +7,7 @@ Use a replica set, including a single voting member for local development. Creat
 - Names below are collection and persisted field names. Every collection has a required BSON ObjectId `_id` generated on insert, its unique primary index and a required BSON Date `createdAt` set from server UTC time. No other implicit fields or indexes are assumed. Disable the Mongoose version key unless explicitly needed.
 - `id` means ObjectId, `date` means BSON Date, `int` means BSON int32 and `text` means a bounded string. Prices are positive int32 paise. Quantities and versions must fit int32. Reject overflow before writes and enforce resulting types and ranges with collection validators. Use an exact wider integer for aggregates.
 - All listed fields are required. `?` means required but nullable with default null. `=` specifies another default. Otherwise supply a value on creation. Require trimmed nonempty text, reject unknown write fields and validate cross-document references in the service transaction. No cascading deletes.
-- Examples use JSON with ObjectIds as hex strings and Dates as UTC strings for readability. They illustrate one reservation. Each named index below is additional to `_id`. Keys ascend unless marked `-1`. Both refresh sessions and their token histories use TTL cleanup. Phase 03 enforces auth field validation in Zod and Mongoose and builds the declared indexes before listening. Other collections remain planned.
+- Examples use JSON with ObjectIds as hex strings and Dates as UTC strings for readability. They illustrate one reservation. Each named index below is additional to `_id`. Keys ascend unless marked `-1`. Both refresh sessions and their token histories use TTL cleanup. Phase 03 enforces auth field validation in Zod and Mongoose and builds the declared indexes before listening. Phase 04 adds products. Other collections remain planned.
 
 ```mermaid
 erDiagram
@@ -17,7 +17,8 @@ erDiagram
     USERS ||--o{ IDEMPOTENCY_RECORDS : owns
     USERS |o--o{ INVENTORY_MOVEMENTS : administers
     PRODUCTS ||--o{ FLASH_SALES : offers
-    PRODUCTS ||--|{ INVENTORY : holds
+    USERS ||--o{ PRODUCTS : manages
+    PRODUCTS ||--o{ INVENTORY : holds
     PRODUCTS ||--o{ INVENTORY_MOVEMENTS : audits
     FLASH_SALES |o--|| INVENTORY : allocates
     FLASH_SALES ||--o{ ORDERS : accepts
@@ -35,10 +36,10 @@ erDiagram
 | passwordHash | text, encoded salted Argon2id hash, max 512, excluded by default and removed from document serialization |
 | role | text, CUSTOMER or ADMIN, default CUSTOMER |
 | status | text, ACTIVE or DISABLED, default ACTIVE |
-| passwordChangedAt | date = creation time, records the initial password assignment |
+| passwordChangedAt | date = creation time initially, advances on administrator password reset |
 | updatedAt | date = creation time, maintained by Mongoose on edits |
 
-Unique `{email:1}` enforces normalized identity during concurrent registration. A collision maps to EMAIL_TAKEN. Public profiles expose only id, name, email and current role. Password changes are outside Phase 03.
+Unique `{email:1}` enforces normalized identity during concurrent registration. A collision maps to EMAIL_TAKEN. Public profiles expose only id, name, email and current role. An [operator reset](AUTHENTICATION.md#reset-an-administrator-password) guards by email and ADMIN role. The hash change and revocations commit together.
 
 ```json
 [
@@ -53,9 +54,10 @@ Unique `{email:1}` enforces normalized identity during concurrent registration. 
 |---|---|
 | userId | id → users |
 | currentTokenId | id → refreshTokens, advanced conditionally with each rotation |
+| passwordChangedAt | immutable date copied at credential verification for new families. Older rows can omit it. No backfill or new index is needed |
 | expiresAt | immutable date = login time plus configured lifetime, default seven days |
 | revokedAt | date?, first revocation time |
-| revocationReason | text?, REUSE, LOGOUT or LOGOUT_ALL when revoked |
+| revocationReason | text?, REUSE, LOGOUT, LOGOUT_ALL or PASSWORD_RESET when revoked |
 
 Each login creates one family. Its `_id` is both the family identifier and the access token's `sid`. The primary index serves session checks and rotation. `{userId:1,revokedAt:1}` locates unrevoked sessions for logout-all. TTL `{expiresAt:1}` with `expireAfterSeconds:0` eventually removes expired families. Always check expiration and revocation explicitly.
 
@@ -83,20 +85,46 @@ See [session rotation](AUTHENTICATION.md) for the transaction and replay behavio
 
 ## products
 
+Phase 04 persists catalog data only. See [HTTP fields and examples](PRODUCTS.md).
+
 | Fields | Type and constraints |
 |---|---|
-| sku | text, immutable uppercase letters, digits or hyphens, 1–40 |
-| name | text, 1–120 |
-| nameKey | text = normalized lowercase name, recompute on name change |
-| priceMinor | int, positive, INR |
-| archivedAt | date?, irreversible in MVP |
-| revision | int = 0, nonnegative, increment on edit, archive and sale creation |
+| sku | immutable trimmed uppercase ASCII letters, digits and hyphens, 1–40 |
+| slug | immutable URL label generated from the initial name and full ObjectId |
+| name, nameKey | trimmed name 1–120 and NFC lowercase sort key |
+| category, brand | text?, 1–80 when supplied |
+| categoryKey, brandKey | text?, corresponding NFC lowercase labels |
+| description | plain text?, 1–4000 when supplied |
+| searchKeys | distinct normalized full names, SKUs, brands, categories and their whitespace-delimited words |
+| priceMinor, currency | positive int32 paise, immutable currency INR |
+| images | up to eight distinct normalized HTTPS URL strings, each at most 2048, default empty array |
+| status, archivedAt | ACTIVE and null, or ARCHIVED and a date |
+| createdBy, updatedBy | admin ObjectIds → users, original creator immutable |
+| createdAt, updatedAt | server UTC dates |
+| revision | int = 0, nonnegative, increment on edit, archive and restore. Future sale creation will also increment it |
 
-Unique `{sku:1}` prevents SKU reuse, even after archive. `{archivedAt:1,nameKey:1,_id:1}` supports visible catalog ordering and escaped, anchored prefix search. Apply availability filtering before pagination via a sale and bucket join. Use the ID index for single-product writes.
+All keys ascend. Status equality works across both visibility states and replaces the proposed archivedAt prefix, which would range over many timestamps for archived results.
+
+| Index in key order | Purpose |
+|---|---|
+| unique sku | concurrent creation and permanent SKU ownership |
+| unique slug | collision protection for stable labels |
+| status, nameKey, _id | default catalog order and literal name prefix |
+| status, priceMinor, _id | price ranges and price order |
+| status, createdAt, _id | chronological order |
+| status, categoryKey, nameKey, _id | exact category in default order |
+| status, brandKey, nameKey, _id | exact brand in default order |
+| status, searchKeys | multikey prefix lookup for search |
+
+The primary key covers single-product writes and lookups. Reverse scans can serve descending ties. Combined filters, search and admin ALL pages may need additional filtering or a blocking sort. Measure before adding combinations.
+
+**Migration.** Phase 03 shipped no products collection. On first startup the API creates it with the validator in [product.model.ts](../backend/src/modules/products/product.model.ts), checks validation settings and awaits all index builds. MongoDB checks integer bounds, lifecycle pairs and required fields on writes. Zod also validates text, normalized URLs and immutable input rules. If a prototype collection exists, stop traffic, back it up, review existing records, resolve duplicate normalized SKUs, populate audit IDs and derived keys, and apply the same validator with `collMod` at strict/error settings before starting. Check `db.products.getIndexes()` and resolve conflicting definitions explicitly. Startup never drops data or indexes.
 
 ```json
-{"_id":"000000000000000000000003","createdAt":"2026-12-01T08:02:00Z","sku":"MUG-1","name":"Travel mug","nameKey":"travel mug","priceMinor":15000,"archivedAt":null,"revision":1}
+{"_id":"000000000000000000000003","sku":"MUG-1","slug":"travel-mug-000000000000000000000003","name":"Travel mug","nameKey":"travel mug","brand":null,"brandKey":null,"category":null,"categoryKey":null,"description":null,"images":[],"searchKeys":["travel mug","travel","mug","mug-1"],"priceMinor":15000,"currency":"INR","status":"ACTIVE","archivedAt":null,"revision":1,"createdBy":"00000000000000000000000a","updatedBy":"00000000000000000000000a","createdAt":"2026-12-01T08:02:00Z","updatedAt":"2026-12-01T08:10:00Z"}
 ```
+
+Phase 05 must create or backfill general buckets before adjustments. Future availability filters will join sales and inventory before paging.
 
 ## flashSales
 

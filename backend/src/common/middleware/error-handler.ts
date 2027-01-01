@@ -12,7 +12,11 @@ function publicError(error: unknown) {
   if (error instanceof mongo.MongoError) {
     return new AppError(503, 'UNAVAILABLE', 'Database operation unavailable.');
   }
-  if (error instanceof ZodError) {
+  // Express rejects malformed percent-encoded route parameters before Zod sees the ID.
+  if (
+    error instanceof ZodError ||
+    (error instanceof URIError && 'status' in error && error.status === 400)
+  ) {
     return new AppError(400, 'VALIDATION_ERROR', 'Invalid request.');
   }
   if (error instanceof Error && 'type' in error) {

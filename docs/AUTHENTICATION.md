@@ -74,7 +74,7 @@ A successful login returns the following shape. The refresh credential travels o
 
 Use `Authorization: Bearer <accessToken>` for `GET /api/v1/auth/me` and `POST /api/v1/auth/logout-all`. The client keeps the access token in memory. Login and refresh issue an HS256 JWT with a unique `jti`, `purpose=access`, user ID `sub`, family ID `sid`, issuance time, expiration, issuer and audience. The configured lifetime defaults to 900 seconds and is capped at the family's remaining lifetime. Use a separate random key for every environment. The [JWT validation recommendations](https://www.rfc-editor.org/rfc/rfc8725.html) inform the algorithm allowlist and claim checks.
 
-`authenticate(auth)` verifies the token before trusting its contents. It then requires a matching unrevoked family, a future deadline and an active user. The typed request context contains a safe profile and session ID. `/me` returns only the profile. `authorize('ADMIN')` restricts an authenticated route to admins. `authorize('CUSTOMER','ADMIN')` accepts either role. A missing identity returns 401 and insufficient permissions return 403. Tests mount private fixtures for these checks.
+`authenticate(auth)` verifies the token before trusting its contents. It then requires a matching unrevoked family, a future deadline and an active user. The typed request context contains a safe profile and session ID. `/me` returns only the profile. `authorize('ADMIN')` restricts an authenticated route to admins. `authorize('CUSTOMER','ADMIN')` accepts either role. A missing identity returns 401 and insufficient permissions return 403. The [admin product routes](PRODUCTS.md) enforce this guard. Tests also mount private fixtures.
 
 Looking up the account and family on every protected request costs database reads. It makes logout and role changes effective on the next authorization check. A request already authorized can finish. MongoDB unavailability fails closed. Disabling an account blocks use while disabled. Revoke its families separately if the block should persist after reactivation.
 
@@ -112,7 +112,7 @@ The transaction uses snapshot reads, majority writes and a five-second retry bud
 - `POST /logout` under the auth prefix uses the cookie. It revokes its family and clears the cookie. An expired access JWT is irrelevant. Repeated calls succeed even without a cookie. Without a cookie the server cannot identify a family to revoke.
 - `POST /logout-all` requires Bearer authentication and revokes all active families for that user in one transaction. Other accounts remain active. Both logout routes clear the cookie with matching attributes.
 - Expiration is enforced explicitly on access and refresh. MongoDB TTL indexes eventually delete family and token history. No queue or scheduled job is needed for validity.
-- There is no credential recovery flow or password change endpoint in this phase.
+- Administrator password resets use the trusted operator CLI below. There is no public recovery or password change endpoint.
 
 ## Cookie, CSRF and rate limits
 
@@ -141,7 +141,30 @@ try {
 
 Keep these values outside command arguments, saved environment files, logs and Postman exports. Run the command only when provisioning is intended. Node receives environment values in plaintext for the life of the process.
 
+## Reset an administrator password
+
+Use a trusted local terminal with the backend dependencies installed. Check that `backend/.env` and any shell overrides point to the intended replica set. The operator running this command has database write access. From Windows PowerShell run the following.
+
+```powershell
+Set-Location E:\quickkart
+docker compose up -d --build --wait --wait-timeout 120
+Set-Location backend
+npm.cmd run admin:reset-password
+```
+
+The Compose step updates the local API to enforce credential versions on concurrent logins. If you run the API on the host, start only MongoDB with `docker compose up -d --wait mongo` and restart the updated host API. The CLI itself only connects to MongoDB.
+
+1. Enter the existing administrator email and press Enter. All prompts hide input, including the email. Characters and asterisks stay invisible.
+2. Enter a new 12–128 character password, then enter it again exactly. Spaces are significant. Press Ctrl+C during a prompt to cancel.
+3. Wait for the success message. Sign in again using the new password. Update your private local Postman adminPassword value if applicable and discard stale tokens.
+
+The command rejects arguments and redirected streams. It ignores ADMIN_EMAIL and ADMIN_PASSWORD. Avoid placing passwords in command lines, environment files or chat. An invalid email, mismatched confirmation, missing account or customer account causes a nonzero exit without changing credentials. A reset preserves the account ID, role, enabled or disabled status, catalog and existing history.
+
+The CLI uses the registration Argon2id settings. A single transaction updates the password hash and passwordChangedAt, then revokes all previously unrevoked session families for the account. A failed revocation rolls back the password change. Pre-existing revoked families retain their reason. New families carry the passwordChangedAt value observed at verification. Access and refresh check that version so a delayed login with the previous password cannot create usable credentials. Older families without a version remain compatible and are explicitly revoked on reset. Requests authorized before the reset may finish.
+
 ## Manual Postman walkthrough
+
+The first two folders contain the original ten requests. Run them first, then follow the [product walkthrough](PRODUCTS.md) for folders 03–05.
 
 1. Follow [local setup](../README.md) and start the stack. Import the [collection](postman/QuickKart.postman_collection.json) and [environment](postman/QuickKart.local.postman_environment.json) in Postman.
 2. Select **QuickKart local**. Keep `baseUrl=http://localhost:3000` and `origin=http://localhost:5173`. Set `name`, a fresh `email` and a local test `password`. Leave `accessToken` blank. Keep the [cookie jar](https://learning.postman.com/docs/use/send-requests/response-data/cookies/) enabled. Never share populated environment values.

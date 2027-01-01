@@ -25,7 +25,7 @@ Run `npm run env:setup` in `backend/` before starting either workflow. The scrip
 | AUTH_LOGIN_LIMIT | 10 | Login attempts per client IP per minute |
 | AUTH_REFRESH_LIMIT | 30 | Refresh attempts per client IP per minute |
 
-For manual checks and the `npm run admin:create` operator command, see [authentication](AUTHENTICATION.md). Only the CLI reads the transient ADMIN_NAME, ADMIN_EMAIL and ADMIN_PASSWORD values. Keep them outside `.env`.
+For manual checks and the `npm run admin:create` operator command, see [authentication](AUTHENTICATION.md). The admin CLI reads temporary ADMIN_NAME, ADMIN_EMAIL and ADMIN_PASSWORD values. The development-only `npm run seed:products` command uses only ADMIN_EMAIL to resolve an existing active administrator. Keep these inputs outside `.env`. For an existing ADMIN use the [interactive password reset](AUTHENTICATION.md#reset-an-administrator-password) with `npm.cmd run admin:reset-password` in PowerShell. This command reads credentials only from hidden terminal prompts. See [seed and runner instructions](PRODUCTS.md).
 
 For a production-mode host check after `npm run build`, set `$env:NODE_ENV = 'production'` in PowerShell or `export NODE_ENV=production` in a POSIX shell. Run `npm start`. Open a new shell before returning to development. Real deployments must supply secrets privately and use authenticated, protected data services. Local Compose uses unauthenticated data services and loopback-only mappings. Compose runs compiled code with NODE_ENV=development for local HTTP cookies and JSON logs in detached mode. A production API sets Secure and requires HTTPS for browser refresh. This stack is for local development only.
 
@@ -44,6 +44,10 @@ For a production-mode host check after `npm run build`, set `$env:NODE_ENV = 'pr
 - `npm run lint:fix` and `npm run format` edit files. Check-only scripts run in [backend CI](../.github/workflows/backend-ci.yml). npm overrides for glob and minimatch keep transitive Jest tooling on patched versions. Recheck them when upgrading Jest and rerun coverage.
 - `npm run test:unit` has no dependency on Docker. Full Jest and integration runs enable Node VM modules so the MongoDB driver can dynamically import the OS module in Jest. Node may emit an experimental warning. Production runs without this flag.
 - Integration tests use a fixed loopback URI for `quickkart_test`. They ignore the application's database URI. Each transaction test creates a uniquely named collection, verifies isolation and the external result, ends the session and drops only that collection. Authentication tests use a separate unique `quickkart_test_<random>` database and Redis key prefix. Cleanup checks the exact database name before dropping only the three test collections.
+
+## Product startup
+
+The API creates the product collection with a MongoDB validator and awaits index creation before listening. See [product constraints and migration](DATABASE.md#products) if a pre-existing development collection prevents startup. Product tests use unique `quickkart_test_<random>` databases and remove only the exact generated database after verification. No additional runtime environment keys are required.
 
 ## Troubleshooting
 

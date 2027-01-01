@@ -10,7 +10,7 @@ Under `backend/src/modules`, colocate routes, Zod schemas, controllers, services
 |---|---|---|
 | users | Accounts, Argon2id hashes, active profiles and role types | User model |
 | auth | Families, opaque refresh token history, access JWTs and route guards | User services, Redis limiter and token libraries |
-| products | Catalog reads, product creation, price changes, archive guard | Inventory initialization, sale existence query |
+| products | Catalog reads, product creation, price changes, archive and restore | Future inventory initialization and sale existence query |
 | inventory | Buckets, guarded counter changes, movements, audit queries | Mongoose via supplied session |
 | sales | Immutable sale configuration, derived window state, allocation and returns | Product write guard, inventory transfers |
 | orders | Order state machine, idempotency records, ownership, simulation | Sale lookup, inventory, post-commit producer |
@@ -29,7 +29,8 @@ Keep product and sale cross-feature queries in small exported data functions to 
 
 ## Product and sale transactions
 
-- Create a product and zero general bucket together. A price or name patch guards `archivedAt = null`, recomputes the search field when needed and increments revision.
+- Phase 04 uses atomic single-document writes. Validate edits against the merged product, then guard by ACTIVE and the observed revision. Update search keys, audit fields and revision together. Archive and restore require the opposite state and update status and timestamp together. Repeated transitions read the unchanged result. See [products](PRODUCTS.md).
+- In Phase 05, backfill general buckets idempotently and create each new product and zero general bucket together. The remaining steps describe future inventory and sales integration.
 - For archive, write the product with an unarchived predicate and check for a sale ending after the decision time in the same transaction. Abort on a match. Sale creation also writes this product by incrementing its revision while unarchived. This shared write prevents concurrent archive and allocation from both passing stale reads.
 - Adjust general available with a guarded increment. Check product supply against the int32 cap in the same snapshot and require enough general stock for a debit. Append ADJUST. A missing product is 404. Insufficient units or excess capacity is 409 `STOCK_LIMIT`.
 - For allocation, validate the latest product price and sale window. Debit general with `available >= allocation`, insert sale and matching sale bucket with the allocated units, append ALLOCATE and commit. Reject insufficient stock with `STOCK_LIMIT`. The price snapshot and preallocation keep product writes off the checkout path.
