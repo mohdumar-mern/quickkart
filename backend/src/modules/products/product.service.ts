@@ -1,5 +1,11 @@
 import { mongo, Types, type Connection, type QueryFilter } from 'mongoose';
 import { AppError } from '../../common/errors/app-error';
+import { transaction } from '../../infrastructure/database/transaction';
+import {
+  initializeInventory,
+  availability,
+  initializeGeneral,
+} from '../inventory/inventory.service';
 import { productModel, type Product } from './product.model';
 import {
   publicProduct,
@@ -11,16 +17,14 @@ import {
 } from './product.mapper';
 import {
   maxInt,
+  key,
+  prefix,
   newProduct,
   type NewProduct,
   type ProductEdit,
   type ProductQuery,
   type AdminQuery,
 } from './product.validation';
-
-function key(value: string) {
-  return value.normalize('NFC').toLowerCase();
-}
 
 function searchFields({ name, sku, brand, category }: NewProduct) {
   const nameKey = key(name);
@@ -31,10 +35,6 @@ function searchFields({ name, sku, brand, category }: NewProduct) {
     ...new Set(values.flatMap((value) => [value, ...value.split(/\s+/)]).filter(Boolean)),
   ];
   return { nameKey, brandKey, categoryKey, searchKeys };
-}
-
-function prefix(value: string) {
-  return new RegExp('^' + key(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 }
 
 const sortFields = { name: 'nameKey', price: 'priceMinor', createdAt: 'createdAt' } as const;
@@ -73,7 +73,13 @@ function conflict() {
 export async function createProducts(db: Connection) {
   const Product = await productModel(db);
 
-  async function create(input: NewProduct, adminId: string): Promise<AdminProduct> {
+  await initializeInventory(db);
+
+  async function create(
+    input: NewProduct,
+    adminId: string,
+    demoSeed = false,
+  ): Promise<AdminProduct> {
     const _id = new Types.ObjectId();
     const base = key(input.name)
       .normalize('NFKD')
@@ -82,15 +88,27 @@ export async function createProducts(db: Connection) {
       .replace(/^-|-$/g, '');
     const slug = (base || 'product') + '-' + _id.toHexString();
     try {
-      const product = await Product.create({
-        _id,
-        ...input,
-        ...searchFields(input),
-        slug,
-        createdBy: adminId,
-        updatedBy: adminId,
-      });
-      return adminProduct(product);
+      return await transaction(
+        db,
+        async (session) => {
+          const product = new Product({
+            _id,
+            ...input,
+            ...searchFields(input),
+            slug,
+            createdBy: adminId,
+            updatedBy: adminId,
+            ...(demoSeed && { demoSeed: true }),
+          });
+          await product.save({ session });
+          await initializeGeneral(db, _id, session);
+          return adminProduct(product);
+        },
+        async () => {
+          const saved = await Product.findById(_id).readConcern('majority').lean();
+          return saved ? adminProduct(saved) : null;
+        },
+      );
     } catch (error) {
       if (error instanceof mongo.MongoServerError && error.code === 11000) {
         const pattern: unknown = error.keyPattern;
@@ -155,12 +173,27 @@ export async function createProducts(db: Connection) {
     return adminProduct(current);
   }
 
-  async function detail(id: string): Promise<PublicProduct> {
+  async function withAvailability(data: PublicProduct[]) {
+    const stock = await availability(
+      db,
+      data.map((item) => item.id),
+    );
+    return data.map((item) => ({ ...item, available: stock.get(item.id) ?? null }));
+  }
+
+  async function listPublic(query: ProductQuery) {
+    const page = await list(query, 'ACTIVE', publicFields, publicProduct);
+    return { ...page, data: await withAvailability(page.data) };
+  }
+
+  async function detail(id: string): Promise<PublicProduct & { available: boolean | null }> {
     const product = await Product.findOne({ _id: id, status: 'ACTIVE' })
       .select(publicFields)
       .lean();
     if (!product) throw missing();
-    return publicProduct(product);
+    const item = publicProduct(product);
+    const stock = await availability(db, [item.id]);
+    return { ...item, available: stock.get(item.id) ?? null };
   }
 
   async function list<T>(
@@ -188,7 +221,7 @@ export async function createProducts(db: Connection) {
     update,
     transition,
     detail,
-    listPublic: (query: ProductQuery) => list(query, 'ACTIVE', publicFields, publicProduct),
+    listPublic,
     listAdmin: (query: AdminQuery) => list(query, query.status, adminFields, adminProduct),
   };
 }

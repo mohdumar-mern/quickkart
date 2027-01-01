@@ -4,6 +4,8 @@ QuickKart will use a modular monolith with API and worker entry points built fro
 
 ## Runtime architecture
 
+This diagram includes planned components. Phase 05 runs the API, MongoDB and Redis for rate limiting. Inventory operations and the [operator commands](INVENTORY.md) use MongoDB directly. Caching, sales, orders, workers and the browser client remain planned.
+
 ```mermaid
 flowchart LR
     B[Customer or admin browser] --> N[Nginx]
@@ -35,7 +37,11 @@ The two Redis nodes in the diagram are logical uses of one local instance. The r
 
 ## Request paths
 
-**Browse.** Phase 04 validates filters and reads projected ACTIVE products from MongoDB. Admin routes check the live session and role before reading the full catalog or changing a product. Future inventory and sales support will compute availability from active sales and their buckets. For detail reads, a cache may supply display metadata. Confirm visibility in MongoDB. Clients treat availability as a point-in-time observation.
+**Browse.** Read projected ACTIVE products and fetch general availability in one additional query per nonempty page. An uninitialized product has unknown availability. Sale availability will depend on the sale window and bucket.
+
+**Adjust.** After live session and ADMIN checks, a transaction guards the active product, conditionally updates general inventory and inserts an immutable movement. Its unique actor, operation and key digest also identify the original success. Read-only reconciliation checks the ledger and stored balances at one snapshot. Redis does not participate in stock decisions.
+
+### Planned order paths
 
 **Reserve.** Authenticate, validate the request and identify a previously committed key before checking the window. For a fresh attempt the service checks eligibility, conditionally debits stock, inserts an order, records RESERVE and binds the key in one transaction. After commit, submit a delayed job with a bounded wait. Response loss can be resolved using the same key.
 

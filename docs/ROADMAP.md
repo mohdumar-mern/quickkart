@@ -15,7 +15,7 @@ Phase 01 covers documentation only. The time boxes are planning estimates for on
 - [x] Implement registration, login, rotating refresh sessions, current user, logout, logout-all, role guards and operator provisioning. Test replay, invalid credentials, role changes and duplicate-account refusal.
 - [x] Add interactive administrator password reset with atomic session revocation and rollback tests.
 - [x] Phase 04 — implement product schemas, indexes, creation, edits, archival, restore, public and admin search, detail and pagination. Test visibility and duplicate SKUs.
-- [ ] Phase 05 — backfill general buckets for existing products and initialize one with each new product. Wire sale-dependent checks on Day 2.
+- [x] Phase 05 — implement [general inventory](INVENTORY.md), transactional creation, explicit backfill, guarded adjustments, permanent replay, ledger, reconciliation, development seed and concurrency tests.
 - [ ] Add order request schemas and required indexes alongside orders.
 
 **Exit evidence** — documented working setup, a passing replica-set transaction check, auth tests and an admin-created product with zero stock.
@@ -29,7 +29,7 @@ Phase 01 covers documentation only. The time boxes are planning estimates for on
 
 ### P0 — Essential MVP
 
-- [ ] First two hours — implement guarded adjustments, movements, sale allocation, window checks, product archival serialization and availability queries. Test simultaneous allocations.
+- [ ] First two hours — extend the ledger and reconciliation for sale transfers, implement allocation, window checks, sale-aware archival and availability queries. Test simultaneous allocations.
 - [ ] Next three hours — create the partial entitlement index and key bindings. Implement atomic reservation, price snapshots, bounded retries and replay. Race multiple clients for one unit.
 - [ ] Next hour — share the guarded confirm, cancel and expire transitions. Cover the decision table including equality and confirmation after sale end.
 - [ ] Final two hours — wire BullMQ delayed jobs, retries, failed-job diagnostics, startup and periodic scans, direct expiration and ended-sale returns. Stop Redis and verify recovery and conservation.

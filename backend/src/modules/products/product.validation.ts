@@ -80,3 +80,11 @@ export const adminQuery = filters
   })
   .refine(validFilters);
 export type AdminQuery = z.infer<typeof adminQuery>;
+
+export function key(value: string) {
+  return value.normalize('NFC').toLowerCase();
+}
+
+export function prefix(value: string) {
+  return new RegExp('^' + key(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+}

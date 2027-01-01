@@ -7,7 +7,7 @@ Use a replica set, including a single voting member for local development. Creat
 - Names below are collection and persisted field names. Every collection has a required BSON ObjectId `_id` generated on insert, its unique primary index and a required BSON Date `createdAt` set from server UTC time. No other implicit fields or indexes are assumed. Disable the Mongoose version key unless explicitly needed.
 - `id` means ObjectId, `date` means BSON Date, `int` means BSON int32 and `text` means a bounded string. Prices are positive int32 paise. Quantities and versions must fit int32. Reject overflow before writes and enforce resulting types and ranges with collection validators. Use an exact wider integer for aggregates.
 - All listed fields are required. `?` means required but nullable with default null. `=` specifies another default. Otherwise supply a value on creation. Require trimmed nonempty text, reject unknown write fields and validate cross-document references in the service transaction. No cascading deletes.
-- Examples use JSON with ObjectIds as hex strings and Dates as UTC strings for readability. They illustrate one reservation. Each named index below is additional to `_id`. Keys ascend unless marked `-1`. Both refresh sessions and their token histories use TTL cleanup. Phase 03 enforces auth field validation in Zod and Mongoose and builds the declared indexes before listening. Phase 04 adds products. Other collections remain planned.
+- Examples use JSON with ObjectIds as hex strings and Dates as UTC strings for readability. They illustrate one reservation. Each named index below is additional to `_id`. Keys ascend unless marked `-1`. Both refresh sessions and their token histories use TTL cleanup. Phase 03 enforces auth field validation in Zod and Mongoose and builds the declared indexes before listening. Phases 04–05 add products, inventory and inventoryMovements. Sales, orders and their separate idempotencyRecords remain planned.
 
 ```mermaid
 erDiagram
@@ -18,7 +18,8 @@ erDiagram
     USERS |o--o{ INVENTORY_MOVEMENTS : administers
     PRODUCTS ||--o{ FLASH_SALES : offers
     USERS ||--o{ PRODUCTS : manages
-    PRODUCTS ||--o{ INVENTORY : holds
+    PRODUCTS ||--|{ INVENTORY : holds
+    INVENTORY ||--o{ INVENTORY_MOVEMENTS : records
     PRODUCTS ||--o{ INVENTORY_MOVEMENTS : audits
     FLASH_SALES |o--|| INVENTORY : allocates
     FLASH_SALES ||--o{ ORDERS : accepts
@@ -85,7 +86,7 @@ See [session rotation](AUTHENTICATION.md) for the transaction and replay behavio
 
 ## products
 
-Phase 04 persists catalog data only. See [HTTP fields and examples](PRODUCTS.md).
+Products own catalog metadata. Optional server-only Boolean `demoSeed` identifies newly seeded fixtures. A general adjustment increments product revision to serialize with archival, preserving the edit author and time. See [HTTP fields and examples](PRODUCTS.md).
 
 | Fields | Type and constraints |
 |---|---|
@@ -124,7 +125,7 @@ The primary key covers single-product writes and lookups. Reverse scans can serv
 {"_id":"000000000000000000000003","sku":"MUG-1","slug":"travel-mug-000000000000000000000003","name":"Travel mug","nameKey":"travel mug","brand":null,"brandKey":null,"category":null,"categoryKey":null,"description":null,"images":[],"searchKeys":["travel mug","travel","mug","mug-1"],"priceMinor":15000,"currency":"INR","status":"ACTIVE","archivedAt":null,"revision":1,"createdBy":"00000000000000000000000a","updatedBy":"00000000000000000000000a","createdAt":"2026-12-01T08:02:00Z","updatedAt":"2026-12-01T08:10:00Z"}
 ```
 
-Phase 05 must create or backfill general buckets before adjustments. Future availability filters will join sales and inventory before paging.
+New product inserts create general inventory transactionally. Use [backfill](INVENTORY.md) for previously created products. Future availability filters will join sales and inventory before paging.
 
 ## flashSales
 
@@ -147,9 +148,12 @@ Phase 05 must create or backfill general buckets before adjustments. Future avai
 |---|---|
 | productId | id → products |
 | saleId | id? → flashSales for this product. Explicit null for general stock |
-| available, reserved, sold | int each = 0, nonnegative. General reserved and sold must equal zero |
+| available, reserved, sold | int each = 0, nonnegative. General reserved and sold must equal zero. Sum ≤ 2,147,483,647 |
+| revision, updatedAt | int = 0, nonnegative, date of latest change or initialization |
 
-Unique `{productId:1,saleId:1}` gives one general bucket per product and one bucket per product-sale pair. Use both fields for the hot conditional write. Require a matching sale's product in the service. A partial unique `{saleId:1}` restricted to ObjectId values also prevents attaching a sale to a second product. Keep empty buckets for audit.
+Unique `{productId:1,saleId:1}` gives one general bucket per product and one bucket per product-sale pair. Use both fields for the hot conditional write. Require a matching sale's product in the service. A partial unique `{saleId:1}` restricted to ObjectId values also prevents attaching a sale to a second product. Keep empty buckets for audit. Partial `{available:1,_id:1}` for `saleId:null` supports low and empty general stock. Bucket type is derived from saleId. The [validators](../backend/src/modules/inventory/inventory.model.ts) enforce strict fields, integer caps, general-bucket constraints and movement arithmetic. On a validator or index conflict, inspect definitions and existing data before a reviewed migration. Startup never rebuilds history.
+
+The next example illustrates a future allocation and hold. It omits revision and update time for readability.
 
 ```json
 [
@@ -201,18 +205,20 @@ Unique `{customerId:1,operation:1,key:1}` serializes competing submissions. Uniq
 
 ## inventoryMovements
 
+Every counter mutation inserts one immutable row per affected bucket in the same transaction. Revision zero is an empty baseline. The first mutation uses revision one.
+
 | Fields | Type and constraints |
 |---|---|
-| productId, saleId | id → products, id? → flashSales, sale absent only for ADJUST |
-| orderId | id? → orders, required exactly for RESERVE, CONFIRM, CANCEL and EXPIRE |
-| adminId | id? → users (ADMIN), required exactly for ADJUST and ALLOCATE |
-| kind | text, one of the seven operations below |
-| units | int, signed nonzero for ADJUST, positive for ALLOCATE and RETURN, exactly 1 for order events |
-| reason | text?, 1–200 mandatory for ADJUST, null otherwise |
+| inventoryId, productId, saleId | id → inventory, id → products, id? → future sale |
+| revision | Positive int, unique within the bucket |
+| balanceBefore, balanceAfter | Each contains available, reserved and sold as nonnegative ints |
+| kind, units | ADJUST has signed nonzero units. Internal RESERVE, CONFIRM, CANCEL and EXPIRE use positive units |
+| adminId, reason, keyHash | Required for ADJUST, otherwise null. ADMIN id, 1–200 characters and 64 lowercase SHA-256 hex characters |
+| orderId | Null for ADJUST. Other operations require this reference and a sale id |
 
-Each immutable row represents both sides of a transfer. Interpret `units` using the [stock decision table](BUSINESS_RULES.md). ALLOCATE and RETURN transfer between buckets, RESERVE moves available to reserved, CONFIRM moves reserved to sold, CANCEL and EXPIRE move reserved to available. ADJUST changes only general available.
+Use `{productId:1,createdAt:-1,_id:-1}` for newest-first history and unique `{inventoryId:1,revision:1}` for replay in causal order. A unique partial `{adminId:1,kind:1,keyHash:1}` on ADJUST binds successes indefinitely. A unique `{orderId:1,kind:1}` for ObjectId order references prevents duplicate holds or repeated actions. A second unique `{orderId:1}` restricted to terminal kinds prevents competing outcomes. No TTL. Indexes add write cost. Additional cross-product sort and filter indexes await measurements.
 
-`{productId:1,createdAt:-1,_id:-1}` supports audit history. Unique `{orderId:1,kind:1}` restricted to ObjectId order IDs prevents repeated events of the same type. The guarded order update excludes competing terminal kinds. `{saleId:1,kind:1}` supports reconciliation of allocations and returns. Multiple RETURN events are valid after late releases.
+See the [stock decision table](BUSINESS_RULES.md). Phase 06 must add ALLOCATE and RETURN, pair debit and credit by transfer reference, and extend validators and reconstruction. Below is the future logical sequence, simplified to one line per action. It omits revision, bucket id, balances and key digest and cannot be inserted as current documents.
 
 ```json
 [
@@ -224,7 +230,7 @@ Each immutable row represents both sides of a transfer. Interpret `units` using 
 
 ## Conservation and retention
 
-For each sale, `allocation = available + reserved + sold + sum(RETURN.units)`. For each product, `general.available + sum(sale.available + sale.reserved + sale.sold) = sum(ADJUST.units)`. In the example, 12 supplied equals 2 general plus 9 available and 1 reserved. After the sale ends, returning 9 leaves 11 general and 1 reserved. Expiring that order and returning the last unit brings general back to 12. Confirmation instead leaves 11 general and 1 sold.
+In the planned transfer model, for each sale, `allocation = available + reserved + sold + sum(RETURN.units)`. For each product, `general.available + sum(sale.available + sale.reserved + sale.sold) = sum(ADJUST.units)`. In the example, 12 supplied equals 2 general plus 9 available and 1 reserved. After the sale ends, returning 9 leaves 11 general and 1 reserved. Expiring that order and returning the last unit brings general back to 12. Confirmation instead leaves 11 general and 1 sold.
 
 Check these equations in a single consistent snapshot. Reject an adjustment that would make total product supply exceed int32 capacity, leaving room for all returns. Serialize adjustments and transfers on the general bucket. Reconcile movements against counters and orders before any manual correction.
 

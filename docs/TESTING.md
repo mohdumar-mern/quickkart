@@ -1,6 +1,6 @@
 # Testing and evidence plan
 
-**Status** — Foundation, authentication and Phase 04 catalog checks have run locally. Stock, order, worker and k6 scenarios remain planned. No throughput or latency result is claimed.
+**Status** — Foundation, authentication, catalog and Phase 05 general inventory checks have run locally. Sale, order, worker and k6 scenarios remain planned. No throughput or latency result is claimed.
 
 ## Foundation checks
 
@@ -35,7 +35,7 @@ Use the same commands for [unit](../backend/tests/unit/products.test.ts) and [in
 | FR-002, BR-010, BR-024 | Missing, invalid, expired and revoked grants, disabled admins, customer denial and live admin access |
 | Development seed | Refuse production and non-admin identity. Run twice and preserve a pre-existing product |
 
-Follow the [Postman sequence](PRODUCTS.md#manual-verification) for HTTP smoke tests. A local Newman run against a disposable fixture completed 40 requests and 134 assertions. To inspect plans on a seeded test database use mongosh after selecting that database.
+Follow the [Postman sequence](PRODUCTS.md#manual-verification) for HTTP smoke tests. A local Newman run against a disposable fixture completed 66 requests and 218 assertions including the [inventory workflow](INVENTORY.md#postman-workflow). To inspect plans on a seeded test database use mongosh after selecting that database.
 
 ```javascript
 db.products.getIndexes()
@@ -44,6 +44,22 @@ db.products.find({status:"ACTIVE",searchKeys:/^iph/}).sort({nameKey:1,_id:1}).li
 ```
 
 With 30 demo products the default sort examined 21 keys and 21 documents for 21 rows. The search examined two keys and one document for one row. These observations verify plan selection on a small fixture. They provide no throughput estimate. Sale-dependent archival and availability scenarios below require future modules.
+
+## Inventory checks
+
+Run `npm.cmd test -- tests/integration/inventory.test.ts` from backend with the local replica set. The suite uses random isolated databases, real indexes, HTTP requests and concurrent promises. It reuses authenticated sessions to keep login limits out of the measurements. The first unbounded 200-request run yielded 100 successes, 43 shortages and 57 HTTP 503 responses. Bounded admission and retry changes retained the original assertions. The final run on a local single-member MongoDB 8 replica set observed the following results.
+
+| Scenario | Observed result |
+|---|---|
+| A · 200 distinct one-unit debits from 100 | 100 successes, 100 insufficient-stock conflicts, 0 infrastructure failures, 0 left, 100 outgoing movements |
+| B · 50 identical ten-unit additions | 1 write, 49 replays, 50 HTTP 201, balance 10 |
+| C · forced ledger insert failure | Balance 12 and revision 1 preserved, no new movement or binding. Same-key retry reached 10 at revision 2 |
+| D · 100 distinct one-unit additions | 100 successes, 100 movements, balance 100 |
+| E · 10 simultaneous backfills | 1 new zero bucket, no opening movement, other balance 12 preserved |
+
+Additional checks cover product rollback, an explicit caller abort, lost acknowledgment simulated after a real commit, one terminal outcome per hold, archive contention, replay across actors, access control, corrupted fixtures and a concurrent snapshot audit. Command monitoring observed one product find and one inventory find for a populated public page.
+
+On a fresh 30-product fixture the first seed inserted 24 events and skipped six empty products. Rerunning skipped all 30. Reconciliation found 960 units and no discrepancies. With `explain("executionStats")`, general detail, one-product history, receipt lookup and revision scan each examined one key and one document for one result. LOW sorted by available and ID examined six keys and six documents for six matches. These checks establish local behavior only.
 
 ## Test environments
 

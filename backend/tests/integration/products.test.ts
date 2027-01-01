@@ -42,7 +42,7 @@ const publicFields = {
   category: z.string().nullable(),
   brand: z.string().nullable(),
 };
-const publicSchema = z.strictObject(publicFields);
+const publicSchema = z.strictObject({ ...publicFields, available: z.boolean().nullable() });
 const adminSchema = z.strictObject({
   ...publicFields,
   status: z.enum(['ACTIVE', 'ARCHIVED']),
@@ -110,6 +110,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   if (db.name !== database) throw new Error('Refusing non-test database');
+  await db.collection('inventory').deleteMany({});
   await db.collection('products').deleteMany({});
 });
 afterAll(async () => {

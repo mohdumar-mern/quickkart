@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "ec12719a-015b-4610-9761-4a4aa9d9fb67",
-    "name": "QuickKart · Phase 04",
-    "description": "Run folders in order with a fresh customer, existing local admin and cookie jar enabled. Keep all credentials local. See docs/PRODUCTS.md.",
+    "name": "QuickKart · Phase 05",
+    "description": "Run 01–07 in order with a fresh customer, a local admin and cookies enabled. See docs/INVENTORY.md.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -2038,6 +2038,1530 @@
                   "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
                   "pm.test('Logged out', () => pm.expect(payload.loggedOut).to.equal(true));",
                   "if (payload && payload.loggedOut) pm.environment.unset('adminAccessToken');"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 — Inventory Management",
+      "item": [
+        {
+          "name": "Inventory admin login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{authBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.unset('adminAccessToken');",
+                  "pm.variables.set('authBody', JSON.stringify({email:pm.environment.get('adminEmail'),password:pm.environment.get('adminPassword')}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const profile = payload.user;",
+                  "pm.test('Safe admin profile', () => {",
+                  "  pm.expect(profile.email).to.equal(pm.environment.get('adminEmail').trim().toLowerCase());",
+                  "  pm.expect(profile.role).to.equal('ADMIN');",
+                  "  pm.expect(profile).not.to.have.property('passwordHash');",
+                  "});",
+                  "pm.test('Access grant and HttpOnly cookie', () => {",
+                  "  pm.expect(payload.accessToken).to.be.a('string');",
+                  "  pm.expect(payload.expiresIn).to.be.above(0);",
+                  "  pm.expect(payload).not.to.have.property('refreshToken');",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('HttpOnly');",
+                  "});",
+                  "if (payload.accessToken) pm.environment.set('adminAccessToken', payload.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create isolated inventory product",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"{{fixtureSku}}\",\n  \"name\": \"Inventory runner item\",\n  \"priceMinor\": 12900\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.unset('inventoryProductId'); pm.environment.unset('inventoryId'); pm.environment.unset('adjustmentKey');",
+                  "pm.variables.set('fixtureSku','INV-'+pm.variables.replaceIn('{{$guid}}').toUpperCase());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(201));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Fixture created', () => { pm.expect(payload.status).to.equal('ACTIVE'); pm.environment.set('inventoryProductId',payload.id); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List inventory",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory?productId={{inventoryProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory"
+              ],
+              "query": [
+                {
+                  "key": "productId",
+                  "value": "{{inventoryProductId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Fixture found', () => { pm.expect(payload.map(p=>p.productId)).to.include(pm.environment.get('inventoryProductId')); pm.expect(meta.page).to.equal(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get inventory by product",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{inventoryProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{inventoryProductId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Stored balance', () => { pm.expect(payload.available).to.equal(0); pm.expect(payload.reserved).to.equal(0); pm.expect(payload.sold).to.equal(0); pm.expect(payload.revision).to.equal(0); });",
+                  "pm.test('General bucket', () => { pm.expect(payload.bucketType).to.equal('GENERAL'); pm.environment.set('inventoryId',payload.id); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Out of stock",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory?stock=OUT&productId={{inventoryProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory"
+              ],
+              "query": [
+                {
+                  "key": "stock",
+                  "value": "OUT"
+                },
+                {
+                  "key": "productId",
+                  "value": "{{inventoryProductId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Fixture found', () => { pm.expect(payload.map(p=>p.productId)).to.include(pm.environment.get('inventoryProductId')); pm.expect(meta.page).to.equal(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add stock",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{requestKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{inventoryProductId}}/adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{inventoryProductId}}",
+                "adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"STOCK_IN\",\n  \"quantity\": {{adjustmentQuantity}},\n  \"reason\": \"Inventory runner fixture\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('requestKey',pm.variables.replaceIn('{{$guid}}'));",
+                  "pm.environment.set('adjustmentKey',pm.variables.get('requestKey'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(201));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Immutable receipt', () => { pm.expect(payload.balanceBefore.available).to.equal(0); pm.expect(payload.balanceAfter.available).to.equal(Number(pm.environment.get('adjustmentQuantity'))); pm.expect(payload.revision).to.equal(1); pm.expect(pm.response.headers.get('Idempotency-Replayed')).to.equal('false'); pm.expect(payload).not.to.have.property('keyHash'); });",
+                  "pm.test('Receipt ID', () => { pm.expect(payload.inventoryId).to.equal(pm.environment.get('inventoryId')); pm.variables.set('receiptId',payload.id); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Remove stock",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{requestKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{inventoryProductId}}/adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{inventoryProductId}}",
+                "adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"STOCK_OUT\",\n  \"quantity\": 5,\n  \"reason\": \"Inventory runner fixture\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('requestKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(201));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Immutable receipt', () => { pm.expect(payload.balanceBefore.available).to.equal(Number(pm.environment.get('adjustmentQuantity'))); pm.expect(payload.balanceAfter.available).to.equal(Number(pm.environment.get('adjustmentQuantity')) - 5); pm.expect(payload.revision).to.equal(2); pm.expect(pm.response.headers.get('Idempotency-Replayed')).to.equal('false'); pm.expect(payload).not.to.have.property('keyHash'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replay original addition",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{adjustmentKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{inventoryProductId}}/adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{inventoryProductId}}",
+                "adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"STOCK_IN\",\n  \"quantity\": {{adjustmentQuantity}},\n  \"reason\": \"Inventory runner fixture\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(201));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Immutable receipt', () => { pm.expect(payload.balanceBefore.available).to.equal(0); pm.expect(payload.balanceAfter.available).to.equal(Number(pm.environment.get('adjustmentQuantity'))); pm.expect(payload.revision).to.equal(1); pm.expect(pm.response.headers.get('Idempotency-Replayed')).to.equal('true'); pm.expect(payload).not.to.have.property('keyHash'); });",
+                  "pm.test('Original movement', () => { pm.expect(payload.id).to.equal(pm.variables.get('receiptId')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Check updated inventory after replay",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{inventoryProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{inventoryProductId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Stored balance', () => { pm.expect(payload.available).to.equal(Number(pm.environment.get('adjustmentQuantity')) - 5); pm.expect(payload.reserved).to.equal(0); pm.expect(payload.sold).to.equal(0); pm.expect(payload.revision).to.equal(2); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get movement history",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{inventoryProductId}}/movements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{inventoryProductId}}",
+                "movements"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Two adjustments', () => { pm.expect(payload.length).to.equal(2); pm.expect(payload.map(p=>p.type)).to.have.members(['STOCK_IN','STOCK_OUT']); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Low stock",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory?stock=LOW&productId={{inventoryProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory"
+              ],
+              "query": [
+                {
+                  "key": "stock",
+                  "value": "LOW"
+                },
+                {
+                  "key": "productId",
+                  "value": "{{inventoryProductId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Fixture found', () => { pm.expect(payload.map(p=>p.productId)).to.include(pm.environment.get('inventoryProductId')); pm.expect(meta.page).to.equal(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Check public availability",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/{{inventoryProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "{{inventoryProductId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Safe availability', () => { pm.expect(payload.available).to.equal(true); ['reserved','sold','inventoryId','adminId'].forEach(k=>pm.expect(payload).not.to.have.property(k)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Inventory admin logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Logged out', () => pm.expect(payload.loggedOut).to.equal(true));",
+                  "if (payload && payload.loggedOut) pm.environment.unset('adminAccessToken');"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07 — Inventory Negative Tests",
+      "item": [
+        {
+          "name": "Inventory admin login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{authBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.unset('adminAccessToken');",
+                  "pm.variables.set('authBody', JSON.stringify({email:pm.environment.get('adminEmail'),password:pm.environment.get('adminPassword')}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const profile = payload.user;",
+                  "pm.test('Safe admin profile', () => {",
+                  "  pm.expect(profile.email).to.equal(pm.environment.get('adminEmail').trim().toLowerCase());",
+                  "  pm.expect(profile.role).to.equal('ADMIN');",
+                  "  pm.expect(profile).not.to.have.property('passwordHash');",
+                  "});",
+                  "pm.test('Access grant and HttpOnly cookie', () => {",
+                  "  pm.expect(payload.accessToken).to.be.a('string');",
+                  "  pm.expect(payload.expiresIn).to.be.above(0);",
+                  "  pm.expect(payload).not.to.have.property('refreshToken');",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('HttpOnly');",
+                  "});",
+                  "if (payload.accessToken) pm.environment.set('adminAccessToken', payload.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Conflicting key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{adjustmentKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{inventoryProductId}}/adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{inventoryProductId}}",
+                "adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"STOCK_IN\",\n  \"quantity\": 11,\n  \"reason\": \"Inventory runner fixture\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(409));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Expected error', () => { pm.expect(failure.code).to.equal('IDEMPOTENCY_CONFLICT'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Insufficient available units",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{requestKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{inventoryProductId}}/adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{inventoryProductId}}",
+                "adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"STOCK_OUT\",\n  \"quantity\": 99,\n  \"reason\": \"Inventory runner fixture\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('requestKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(409));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Expected error', () => { pm.expect(failure.code).to.equal('INSUFFICIENT_STOCK'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject quantity 0",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{requestKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{inventoryProductId}}/adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{inventoryProductId}}",
+                "adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"STOCK_IN\",\n  \"quantity\": 0,\n  \"reason\": \"Inventory runner fixture\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('requestKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Expected error', () => { pm.expect(failure.code).to.equal('INVALID_QUANTITY'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject quantity -1",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{requestKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{inventoryProductId}}/adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{inventoryProductId}}",
+                "adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"STOCK_IN\",\n  \"quantity\": -1,\n  \"reason\": \"Inventory runner fixture\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('requestKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Expected error', () => { pm.expect(failure.code).to.equal('INVALID_QUANTITY'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject quantity 1.5",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{requestKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{inventoryProductId}}/adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{inventoryProductId}}",
+                "adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"STOCK_IN\",\n  \"quantity\": 1.5,\n  \"reason\": \"Inventory runner fixture\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('requestKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Expected error', () => { pm.expect(failure.code).to.equal('INVALID_QUANTITY'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rejections preserve balance",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{inventoryProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{inventoryProductId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Stored balance', () => { pm.expect(payload.available).to.equal(Number(pm.environment.get('adjustmentQuantity')) - 5); pm.expect(payload.reserved).to.equal(0); pm.expect(payload.sold).to.equal(0); pm.expect(payload.revision).to.equal(2); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Inventory admin logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Logged out', () => pm.expect(payload.loggedOut).to.equal(true));",
+                  "if (payload && payload.loggedOut) pm.environment.unset('adminAccessToken');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Anonymous stock adjustment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{requestKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{inventoryProductId}}/adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{inventoryProductId}}",
+                "adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"STOCK_IN\",\n  \"quantity\": 1,\n  \"reason\": \"Inventory runner fixture\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('requestKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(401));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Expected error', () => { pm.expect(failure.code).to.equal('UNAUTHENTICATED'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Customer login for stock checks",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{authBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const input = { email: pm.environment.get('email'), password: pm.environment.get('password') };",
+                  "pm.variables.set('authBody', JSON.stringify(input));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const profile = payload.user;",
+                  "pm.test('Safe customer profile', () => {",
+                  "  pm.expect(profile.email).to.equal(pm.environment.get('email').trim().toLowerCase());",
+                  "  pm.expect(profile.role).to.equal('CUSTOMER');",
+                  "  pm.expect(profile).not.to.have.property('passwordHash');",
+                  "});",
+                  "pm.test('Access grant and HttpOnly cookie', () => {",
+                  "  pm.expect(payload.accessToken).to.be.a('string');",
+                  "  pm.expect(payload.expiresIn).to.be.above(0);",
+                  "  pm.expect(payload).not.to.have.property('refreshToken');",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('HttpOnly');",
+                  "});",
+                  "if (payload.accessToken) pm.environment.set('accessToken', payload.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Customer stock adjustment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{requestKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{inventoryProductId}}/adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{inventoryProductId}}",
+                "adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"STOCK_IN\",\n  \"quantity\": 1,\n  \"reason\": \"Inventory runner fixture\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('requestKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(403));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Expected error', () => { pm.expect(failure.code).to.equal('FORBIDDEN'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Customer history denied",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{inventoryProductId}}/movements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{inventoryProductId}}",
+                "movements"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(403));",
+                  "const {data: payload, meta, error: failure, requestId} = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Expected error', () => { pm.expect(failure.code).to.equal('FORBIDDEN'); pm.expect(failure).not.to.have.property('stack'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "End inventory checks",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Logged out', () => pm.expect(payload.loggedOut).to.equal(true));",
+                  "if (payload && payload.loggedOut) pm.environment.unset('accessToken');"
                 ]
               }
             }

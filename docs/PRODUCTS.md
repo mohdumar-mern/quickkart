@@ -1,4 +1,4 @@
-# QuickKart products · Phase 04
+# QuickKart products · Phases 04–05
 
 The catalog implements the product portions of FR-003 and FR-004. See [business rules](BUSINESS_RULES.md), [indexes and migration](DATABASE.md#products) and the [OpenAPI contract](API.md).
 
@@ -63,7 +63,7 @@ The create response looks like this.
 }
 ```
 
-Public responses expose only id, sku, slug, name, description, category, brand, priceMinor, currency and images. Admin responses add the six fields from status through updatedAt above. All responses omit revision, search keys and Mongoose internals.
+Public and admin responses share id, sku, slug, name, description, category, brand, priceMinor, currency and images. Public responses add available. Admin responses add the six fields from status through updatedAt above. All responses omit revision, search keys and Mongoose internals.
 
 PATCH accepts one or more of name, description, category, brand, priceMinor and images. Clear an optional text field with null. Images default to an empty array and replace as a whole. Allow up to eight distinct, normalized HTTPS URLs of at most 2048 characters each, without embedded credentials. The server never fetches images. Unknown fields, inventory, sale pricing, lifecycle fields and audit inputs are rejected.
 
@@ -73,12 +73,14 @@ PATCH accepts one or more of name, description, category, brand, priceMinor and 
 
 ## Visibility and concurrent writes
 
-- Creation starts ACTIVE at revision zero. The authenticated operator supplies both audit references. MongoDB decides duplicate normalized SKUs even across simultaneous requests or archived products.
-- Edits validate the merged values and write only when the product is ACTIVE at the revision read by the server. A successful edit updates search keys and actor and increments revision atomically. This protects an in-flight edit from a concurrent edit or archive/restore cycle. Sequential edits can still replace earlier values. No client version is required.
+- Creation inserts an ACTIVE product and an empty general inventory bucket at revision zero in one transaction. Failure rolls both back. The authenticated operator supplies both audit references. MongoDB decides duplicate normalized SKUs even across simultaneous requests or archived products.
+- Edits validate the merged values and write only when the product is ACTIVE at the revision read by the server. A successful edit updates search keys and actor and increments revision atomically. This protects an in-flight edit from a concurrent edit or archive/restore cycle. Stock adjustments increment the same revision without changing the product edit actor or timestamp. A concurrent edit may therefore require a reload. Sequential edits can still replace earlier values. No client version is required.
 - Archive and restore condition on the opposite state. Each real change increments revision and updates the actor and timestamp. Archive sets archivedAt. Restore clears it. Repeating the current state returns 200 without a write. If another transition changes the state before a failed guard can be resolved, reload after 409.
 - Missing or hidden public details return 404. Malformed input returns 400. Missing or invalid authentication returns 401 and a wrong role returns 403. Conflicts return 409 with SKU_TAKEN, SLUG_TAKEN, PRODUCT_ARCHIVED or PRODUCT_CONFLICT. The last includes revision exhaustion. After an uncertain response check the admin list by SKU before retrying. See [errors](API.md#errors).
 
 ## Browse
+
+Public list and detail responses add `available`. The general bucket supplies true above zero and false at zero. Missing buckets yield null. One projected batch lookup serves the entire page. The admin product shape is unchanged. Use the [inventory API](INVENTORY.md) for exact counts.
 
 | Parameter | Behavior |
 |---|---|
@@ -118,7 +120,7 @@ try {
 }
 ```
 
-The command requires NODE_ENV=development, resolves an existing ADMIN and inserts up to 30 deterministic demo products across six categories. It skips occupied SKUs, including user-owned and archived products. Rerun after interruptions. No automatic seed, password, additional configuration file, deletion or account creation is involved.
+The command requires NODE_ENV=development, resolves an existing ADMIN and inserts up to 30 deterministic demo products across six categories. New fixture products have an internal demo marker for optional inventory seeding. It skips occupied SKUs, including user-owned and archived products. Rerun after interruptions. No automatic seed, password, additional configuration file, deletion or account creation is involved.
 
 ## Manual verification
 
@@ -129,6 +131,6 @@ Use a disposable database. Import the [collection](postman/QuickKart.postman_col
 3. Run **04 — Admin Products**. The script captures adminAccessToken separately, generates a new SKU and saves the returned productId. Verify the edit, archived 404, hidden search result, admin listing, restored public detail and logout.
 4. Run **05 — Negative Tests** with the same productId and productSku. It checks invalid filters, anonymous access, customer denial, duplicate SKU, invalid price and inventory injection. It logs out between roles. Each full run leaves a restored product. Use a fresh customer email for another run and respect auth rate limits.
 
-## Future integration
+## Inventory and future sales
 
-Phase 05 must backfill one zero general bucket per existing product, including archived records, and create new products and buckets in one transaction. Availability needs active sales and their buckets. Do not infer stock from product status. Future sale creation and archive must contend on the product revision in a transaction and reject archive for any future-ending sale. Outstanding reservations after sale end retain their deadlines and frozen prices even after archive. Restore never reallocates units or restarts a sale. See [transaction design](LLD.md#product-and-sale-transactions).
+Run the [explicit backfill](INVENTORY.md) for Phase 04 products, including archived records. Archived stock remains readable to admins. New adjustments require restoration. Continue with Postman folders 06 and 07 for inventory. Future sale creation and archive must contend on the product revision in a transaction and reject archive for any future-ending sale. Outstanding reservations after sale end retain their deadlines and frozen prices even after archive. Restore never reallocates units or restarts a sale. See [transaction design](LLD.md#product-and-sale-transactions).
