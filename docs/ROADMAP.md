@@ -9,16 +9,18 @@ Phase 01 covers documentation only. The time boxes are planning estimates for on
 ### P0 — Essential MVP
 
 - [x] Document product requirements, business decisions, data model, contracts, failure handling and the test plan.
-- [ ] First two hours — inspect the workspace, select the active Node.js LTS, configure strict TypeScript, Express, test tooling and local Docker Compose. Initialize a MongoDB replica set and Redis. Verify a real transaction can commit and roll back.
-- [ ] Next hour — add configuration validation, Pino redaction, request IDs, Zod boundaries, error envelopes and index readiness checks.
-- [ ] Next three hours — implement registration, login, rotating refresh sessions, logout, role checks and controlled admin provisioning. Test reuse, invalid credentials and role escalation.
+- [x] First two hours — inspect the workspace, select the active Node.js LTS, configure strict TypeScript, Express, test tooling and local Docker Compose. Initialize a MongoDB replica set and Redis. Verify a real transaction can commit and roll back.
+- [x] Add configuration validation, Pino redaction, request IDs, Zod environment parsing, error envelopes, liveness and dependency readiness.
+- [x] Validate registration and login bodies and initialize the account, session and refresh-token indexes. Check their definitions in integration tests.
+- [x] Implement registration, login, rotating refresh sessions, current user, logout, logout-all, role guards and operator provisioning. Test replay, invalid credentials, role changes and duplicate-account refusal.
+- [ ] Add product and order request schemas and required indexes alongside those features.
 - [ ] Final two hours — implement product creation with a general bucket, updates, archival, catalog search, detail and pagination. Test visibility and duplicate SKUs. Wire sale-dependent checks on Day 2.
 
 **Exit evidence** — documented working setup, a passing replica-set transaction check, auth tests and an admin-created product with zero stock.
 
 ### P1 — Important improvements
 
-- [ ] Add a GitHub Actions quality workflow using verified local commands.
+- [x] Add a GitHub Actions quality workflow using verified local commands. Remote execution remains unverified.
 - [ ] Tune password hashing and authentication limits against the intended host.
 
 ## Day 2 · Inventory and order reliability

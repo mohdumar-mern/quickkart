@@ -1,0 +1,46 @@
+name: Backend CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Generate disposable development configuration
+        run: npm run env:setup
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - run: npm run build
+      - name: Start replica set and Redis
+        working-directory: .
+        run: docker compose up -d --wait --wait-timeout 120 mongo redis
+      - run: npm run test:integration
+      - name: Verify compiled authentication image and readiness
+        working-directory: .
+        run: docker compose up -d --build --wait --wait-timeout 120
+      - name: Show service diagnostics
+        if: failure()
+        working-directory: .
+        run: docker compose logs --tail 60 mongo redis
+      - name: Stop test services
+        if: always()
+        working-directory: .
+        run: docker compose down

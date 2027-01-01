@@ -8,7 +8,8 @@ Under `backend/src/modules`, colocate routes, Zod schemas, controllers, services
 
 | Module | Owns | Calls |
 |---|---|---|
-| auth | Users, sessions, JWT issuance, authentication and role guards | Password and token libraries |
+| users | Accounts, Argon2id hashes, active profiles and role types | User model |
+| auth | Families, opaque refresh token history, access JWTs and route guards | User services, Redis limiter and token libraries |
 | products | Catalog reads, product creation, price changes, archive guard | Inventory initialization, sale existence query |
 | inventory | Buckets, guarded counter changes, movements, audit queries | Mongoose via supplied session |
 | sales | Immutable sale configuration, derived window state, allocation and returns | Product write guard, inventory transfers |
@@ -117,6 +118,6 @@ Sample time immediately before the order update. For a late owner action use the
 
 ## Session flow
 
-Hash passwords using salted Argon2id with at least 19 MiB memory, two iterations and parallelism one, then tune on deployment hardware per [OWASP guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). Login creates a seven-day session. Issue a 15-minute access JWT and a refresh JWT limited by the absolute session deadline. Use distinct signing keys, token types and audiences. Verify the allowed algorithm, issuer, audience, subject, session and expiration. Resolve current role from the user and require a live session on protected routes.
+The [implemented authentication design](AUTHENTICATION.md) uses a 15-minute access JWT and an opaque refresh cookie. The family ID is stable for the absolute seven-day session. A transaction consumes one digest, advances the family's current token pointer and inserts a successor with the same deadline. Presenting a consumed credential commits family revocation before the service reports 401. A failed insert rolls back the full rotation.
 
-For refresh, conditionally increment the matching live session version and sign for the new version. A verified older refresh version revokes the session, including access. Clients serialize refresh calls. Concurrent refresh or a lost response may require login again. Logout revokes that session and clears the cookie. See [JWT validation guidance](https://www.rfc-editor.org/rfc/rfc8725.html) and [rotation and replay handling](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14).
+Protected routes verify the JWT and load the active family and current user role from MongoDB. Clients serialize refresh calls. Logout revokes one family and logout-all revokes the authenticated account's live families.

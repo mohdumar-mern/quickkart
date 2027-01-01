@@ -1,8 +1,8 @@
 # QuickKart
 
-**Under development · Phase 01 · Planning and technical documentation**
+**Under development · Phase 03 · Authentication and session management**
 
-QuickKart is a proposed flash-sale and inventory platform. The project will demonstrate how a backend can accept concurrent orders for limited stock, survive retries and recover reservations after interrupted background work. The application, development environment and benchmarks have yet to be implemented.
+QuickKart is a flash-sale and inventory platform under development. Express serves health checks, customer registration, login, current user, refresh rotation and logout. MongoDB owns sessions and Redis shares rate limits across instances. Product, ordering, worker, frontend and load-test features are planned.
 
 ## The problem
 
@@ -18,7 +18,7 @@ A sale has one unit left. Two customers reserve it at once, one connection times
 
 ## Planned features
 
-Customers will browse products and timed discounts, authenticate, reserve a unit, simulate payment or cancel, and review order history. Admins will manage products, adjust stock, allocate sale inventory, inspect movements and monitor orders and confirmed sales.
+Customers will browse products and timed discounts, reserve a unit, simulate payment or cancel, and review order history. Admins will manage products, adjust stock, allocate sale inventory, inspect movements and monitor orders and confirmed sales.
 
 ## Architecture
 
@@ -35,18 +35,70 @@ BullMQ will schedule expiration through Redis. A separate scan of pending orders
 | Deployment | Docker, Docker Compose, Nginx, GitHub Actions, future Linux VPS |
 | Documentation | Markdown, Mermaid, OpenAPI 3.1 |
 
-The [Node.js release schedule](https://raw.githubusercontent.com/nodejs/Release/main/schedule.json) places Node.js 26 in Active LTS for December 2026. Recheck the schedule and pin a supported patch when bootstrapping. There are no configured project commands yet.
+## Run locally
+
+Use Docker Desktop in Linux container mode or Docker Engine with modern Compose supporting `--wait` and optional dependencies. For host development use Node.js **26.15.1** from [.nvmrc](.nvmrc) and npm 11. Node 26 is the [active LTS line](https://raw.githubusercontent.com/nodejs/Release/main/schedule.json) selected for this phase. Commands below start in the repository root. Choose one API workflow at a time.
+
+### Full stack in Compose
+
+```sh
+npm --prefix backend run env:setup
+docker compose config --quiet
+docker compose up -d --build --wait --wait-timeout 120
+docker compose ps
+```
+
+Open [liveness](http://127.0.0.1:3000/health) and [readiness](http://127.0.0.1:3000/health/ready). The first step uses Node and npm to generate an ignored `backend/.env` with a random signing key. Repeating it preserves existing values. Compose overrides the host addresses with its internal service names. Avoid printing resolved Compose configuration because it includes credentials. Use `docker compose stop` to stop the project while retaining data.
+
+### API on the host
+
+If the containerized API is running, stop it with `docker compose stop api` to free port 3000. Run the following in PowerShell.
+
+```powershell
+docker compose up -d --wait --wait-timeout 120 mongo redis
+Set-Location backend
+npm ci
+npm run env:setup
+npm run dev
+```
+
+On Linux or macOS use `cd backend` for the directory change. The development runner watches TypeScript and uses readable logs. To exercise the production build, stop the watcher, run `npm run build` from `backend/`, set `NODE_ENV=production` in the shell and run `npm start`. The container starts the compiled server directly as a non-root user.
+
+### Try authentication
+
+Import the [Postman collection](docs/postman/QuickKart.postman_collection.json) and [local environment](docs/postman/QuickKart.local.postman_environment.json). Set a fresh test email and password locally. Follow the [authentication guide](docs/AUTHENTICATION.md) for refresh rotation, CSRF, operator provisioning and manual tests. Every auth POST requires a trusted Origin header. Keep access tokens in memory and let the cookie jar handle refresh tokens.
+
+### Checks and diagnostics
+
+Run these commands from `backend/` after `npm ci`. Unit tests run without services. Integration, combined and coverage runs require the two Compose data services.
+
+```sh
+npm run format:check
+npm run lint
+npm run typecheck
+npm run test:unit
+npm run build
+npm run test:integration
+npm test
+npm run test:coverage
+```
+
+`GET /health` returns 200 while the process is alive. `GET /health/ready` returns 200 with `ready` or `degraded` when only Redis is down. An unavailable MongoDB primary or shutdown produces 503 while the listener remains reachable. The default versioned aliases are `/api/v1/health` and `/api/v1/health/ready`.
+
+If startup stalls, check `docker version`, `docker compose ps` and `docker compose logs --tail 80 mongo redis api` from the root. The MongoDB host URI must use `127.0.0.1:27019` with `replicaSet=rs0&directConnection=true`. Verify election with `docker compose exec mongo mongosh --quiet --eval "db.hello().isWritablePrimary"`. See [development and troubleshooting](docs/DEVELOPMENT.md) for environment settings, recovery and design decisions.
 
 ## Documentation
 
 | Start here | Purpose |
 |---|---|
 | [Product requirements](docs/PRD.md) | Users, scope and acceptance criteria |
+| [Authentication](docs/AUTHENTICATION.md) | Sessions, role checks, security decisions and Postman instructions |
 | [Business rules](docs/BUSINESS_RULES.md) | Stock accounting, sale windows and order decisions |
 | [High-level design](docs/HLD.md) | Components, deployment and failure handling |
 | [Low-level design](docs/LLD.md) | Reservation, retry and recovery algorithms |
 | [Database design](docs/DATABASE.md) | Collections, indexes and worked inventory example |
 | [REST API and OpenAPI draft](docs/API.md) | Routes, payloads, errors and replay behavior |
 | [Testing strategy](docs/TESTING.md) | Race tests, failure injection and reproducible workload |
+| [Development guide](docs/DEVELOPMENT.md) | Host and container networking, diagnostics and configuration |
 | [Three-day roadmap](docs/ROADMAP.md) | Priorities and implementation milestones |
 | [Agent instructions](AGENTS.md) | Repository conventions and verification expectations |
