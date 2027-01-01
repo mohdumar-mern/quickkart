@@ -17,6 +17,10 @@ function profile(user: Omit<Profile, 'id'> & { _id: Types.ObjectId }): Profile {
 
 const options = { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 } as const;
 
+export function hashPassword(password: string): Promise<string> {
+  return argon2.hash(password, options);
+}
+
 export async function createUsers(db: Connection) {
   const User = userModel(db);
   await User.createIndexes();
@@ -24,7 +28,7 @@ export async function createUsers(db: Connection) {
   const dummyHash = await argon2.hash(randomBytes(32), options);
 
   async function create(input: { name: string; email: string; password: string }, role: Role) {
-    const passwordHash = await argon2.hash(input.password, options);
+    const passwordHash = await hashPassword(input.password);
     try {
       return profile(
         await User.create({ name: input.name, email: input.email, passwordHash, role }),
@@ -43,16 +47,51 @@ export async function createUsers(db: Connection) {
     if (!valid || !user || user.status !== 'ACTIVE') {
       throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
     }
-    return profile(user);
+    return { user: profile(user), passwordChangedAt: user.passwordChangedAt };
   }
 
-  async function activeProfile(id: string, session?: ClientSession) {
-    const user = await User.findOne({ _id: id, status: 'ACTIVE' }).session(session ?? null);
+  async function activeProfile(
+    id: string,
+    passwordChangedAt?: Date | null,
+    session?: ClientSession,
+  ) {
+    const user = await User.findOne({
+      _id: id,
+      status: 'ACTIVE',
+      ...(passwordChangedAt && { passwordChangedAt }),
+    }).session(session ?? null);
     if (!user) throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required.');
     return profile(user);
   }
 
-  return { create, verify, activeProfile };
+  async function activeAdminId(email: string): Promise<string> {
+    const admin = await User.findOne({ email, role: 'ADMIN', status: 'ACTIVE' }).select('_id');
+    if (!admin) throw new AppError(404, 'NOT_FOUND', 'Active administrator required.');
+    return admin._id.toHexString();
+  }
+
+  async function replaceAdminPassword(
+    email: string,
+    passwordHash: string,
+    session: ClientSession,
+  ): Promise<string> {
+    const admin = await User.findOne({ email, role: 'ADMIN' })
+      .select('passwordChangedAt')
+      .session(session);
+    if (!admin) throw new AppError(404, 'NOT_FOUND', 'Administrator account required.');
+    // Keep the credential version distinct even for resets in the same millisecond.
+    const passwordChangedAt = new Date(Math.max(Date.now(), admin.passwordChangedAt.getTime() + 1));
+    const result = await User.updateOne(
+      { _id: admin._id, email, role: 'ADMIN' },
+      { $set: { passwordHash, passwordChangedAt } },
+      { session, runValidators: true },
+    );
+    if (!result.matchedCount)
+      throw new AppError(404, 'NOT_FOUND', 'Administrator account required.');
+    return admin._id.toHexString();
+  }
+
+  return { create, verify, activeProfile, activeAdminId, replaceAdminPassword };
 }
 
 export type Users = Awaited<ReturnType<typeof createUsers>>;

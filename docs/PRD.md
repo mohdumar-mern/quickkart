@@ -35,8 +35,8 @@ All rows describe the planned essential scope. Detailed edge cases are defined b
 |---|---|---|
 | FR-001 | Register, sign in, rotate refresh credentials and sign out | Registration always creates a customer. Verified refresh reuse or logout invalidates the session. |
 | FR-002 | Enforce role and order ownership | Customers cannot make admin writes or read another customer's order. Admin accounts cannot place orders. |
-| FR-003 | Create, edit and archive products | Reject duplicate SKUs and archive during scheduled or active sales. Preserve past orders after archive. |
-| FR-004 | Browse detail and paginated products, search and filter | Name prefix and availability filters apply before pagination. Archived products are hidden. |
+| FR-003 | Create, edit, archive and restore products | Reject duplicate SKUs across states. Require active admins, keep audit fields and prevent stale edits. Future sales integration must block archive during scheduled or active sales and preserve past orders. |
+| FR-004 | Browse detail and paginated products, search and filter | Name and keyword prefixes, category, brand and inclusive price filters apply before stable pagination. Archived products are hidden from public reads. Availability filtering requires future inventory and sales. |
 | FR-005 | Adjust and inspect inventory | Each accepted adjustment includes an admin, timestamp and reason. Overdraw fails without a movement. |
 | FR-006 | Schedule a discounted sale with a fixed allocation | Creating a sale atomically transfers available stock. Overlapping allocations cannot exceed supply. |
 | FR-007 | Display and enforce sale state | Start is inclusive, end is exclusive. An empty active sale rejects purchases as sold out. |

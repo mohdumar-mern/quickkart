@@ -20,8 +20,8 @@ export async function createAuth(config: Config, db: Connection) {
 
   async function login(body: unknown) {
     const { email, password } = credentials.parse(body);
-    const user = await users.verify(email, password);
-    return grant(user, await sessions.open(user.id));
+    const { user, passwordChangedAt } = await users.verify(email, password);
+    return grant(user, await sessions.open(user.id, passwordChangedAt));
   }
 
   async function refresh(cookie: string | undefined) {

@@ -1,6 +1,6 @@
 # QuickKart REST API
 
-**Phase 03** implements health and authentication endpoints. The remaining v1 operations are proposed. Paths in the operations table are relative to `/api/v1`. The embedded [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html) draft is intended for extraction once tooling is configured. Examples are illustrative.
+**Phase 04** implements health, authentication and product endpoints. The remaining v1 operations are proposed. Paths in the operations table are relative to `/api/v1`. The embedded [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html) draft is intended for extraction once tooling is configured. Examples are illustrative.
 
 ## Operational endpoints
 
@@ -36,9 +36,11 @@ Each row specifies the successful response inside `data`. A dash indicates no re
 | GET /auth/me | Bearer, either role | — | 200 User |
 | GET /products | Public | — | 200 Product list |
 | GET /products/{id} | Public | — | 200 Product |
-| POST /products | ADMIN | sku, name, priceMinor | 201 Product |
-| PATCH /products/{id} | ADMIN | name and/or priceMinor | 200 Product |
-| POST /products/{id}/archive | ADMIN | — | 200 Product with archivedAt |
+| GET /admin/products | ADMIN | — | 200 AdminProduct list |
+| POST /admin/products or /products | ADMIN | NewProduct | 201 AdminProduct |
+| PATCH /admin/products/{id} or /products/{id} | ADMIN | EditProduct | 200 AdminProduct |
+| DELETE /admin/products/{id} or POST /products/{id}/archive | ADMIN | — | 200 AdminProduct with archivedAt |
+| PATCH /admin/products/{id}/restore | ADMIN | — | 200 AdminProduct with null archivedAt |
 | GET /inventory | ADMIN | — | 200 Bucket list |
 | POST /inventory/adjustments | ADMIN | productId, units, reason | 201 Movement |
 | GET /inventory/movements | ADMIN | — | 200 Movement list |
@@ -59,13 +61,13 @@ Every list accepts `page` (default 1) and `limit` (default 20, maximum 100). App
 
 | List | Optional filters | Order |
 |---|---|---|
-| Products | `q` literal case-insensitive name prefix, `available` boolean | Normalized name ascending |
+| Products | `q` or `search`, `category`, `brand`, `minPrice`, `maxPrice`, `sortBy`, `sortOrder`, admin only `status` | Normalized name ascending by default |
 | Inventory | `productId`, `saleId` | ID ascending |
 | Movements | `productId`, `saleId` | Newest first |
 | Sales | `productId`, `state` | Start ascending |
 | Orders, both views | `saleId`, `status` | Newest first |
 
-Public product reads exclude archived products. `available` on Product means at least one active sale has an available unit. Sale `available` is the raw bucket count, which may be positive outside the window. Historical sales remain readable. An order read reports committed status even if a due expiration is still awaiting processing. Use `expiresAt` for the countdown. Stats report all-time confirmed orders, units and gross paise.
+See [products](PRODUCTS.md) for examples, normalization and concurrency. Public reads exclude archived products and all audit fields. Product pages stop at 1000. Use literal case-insensitive name prefix `q` or a full-field or word prefix `search`. Brand and category use case-insensitive equality. Price bounds are inclusive positive int32 paise with minimum ≤ maximum. Sort by `name`, `price` or `createdAt` with `asc` or `desc`. Admin status accepts ACTIVE, ARCHIVED or ALL (default). Reject unsupported keys, repeated values and nested input. Phase 04 omits `available`. Future availability requires an active sale with an available unit. Sale `available` is the raw bucket count, which may be positive outside the window. Historical sales remain readable. An order read reports committed status even if a due expiration is still awaiting processing. Use `expiresAt` for the countdown. Stats report all-time confirmed orders, units and gross paise.
 
 ## Examples and retry contract
 
@@ -98,7 +100,7 @@ The scope is customer plus CREATE_ORDER plus key. Repeating a committed key and 
 
 ```json
 {
-  "data":[{"id":"000000000000000000000003","sku":"MUG-1","name":"Travel mug","priceMinor":15000,"archivedAt":null,"available":true}],
+  "data":[{"id":"000000000000000000000003","sku":"MUG-1","name":"Travel mug","slug":"travel-mug-000000000000000000000003","priceMinor":15000,"currency":"INR","description":null,"category":null,"brand":null,"images":[]}],
   "meta":{"page":1,"limit":20,"hasNext":false},
   "requestId":"req-42"
 }
@@ -118,7 +120,8 @@ Use stable codes for client decisions. Messages are safe display text. Never inc
 | 401 | INVALID_CREDENTIALS, UNAUTHENTICATED, SESSION_REVOKED | Failed login, invalid or expired credentials, revoked session or detected reuse |
 | 403 | FORBIDDEN, ORIGIN_DENIED | Wrong role or disallowed origin |
 | 404 | NOT_FOUND | Missing resource, hidden product or another customer's order |
-| 409 | EMAIL_TAKEN, SKU_TAKEN | Normalized email or SKU conflict |
+| 409 | EMAIL_TAKEN, SKU_TAKEN, SLUG_TAKEN | Email, SKU or slug conflict |
+| 409 | PRODUCT_CONFLICT | Concurrent change or revision limit |
 | 409 | PRODUCT_IN_USE, PRODUCT_ARCHIVED, STOCK_LIMIT | Future-ending sale blocks archive, archived product mutation, or impossible adjustment or allocation |
 | 409 | SALE_NOT_ACTIVE, SOLD_OUT | Outside window or no available units |
 | 409 | RESERVATION_EXISTS, ALREADY_PURCHASED | Pending or confirmed entitlement |
@@ -231,10 +234,16 @@ paths:
       operationId: listProducts
       security: []
       parameters:
-        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/ProductPage' }
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/Query' }
-        - { $ref: '#/components/parameters/InStock' }
+        - { $ref: '#/components/parameters/Search' }
+        - { $ref: '#/components/parameters/Category' }
+        - { $ref: '#/components/parameters/Brand' }
+        - { $ref: '#/components/parameters/MinPrice' }
+        - { $ref: '#/components/parameters/MaxPrice' }
+        - { $ref: '#/components/parameters/ProductSort' }
+        - { $ref: '#/components/parameters/SortOrder' }
       responses:
         '200': { $ref: '#/components/responses/ProductList' }
         default: { $ref: '#/components/responses/Failure' }
@@ -244,7 +253,7 @@ paths:
       x-role: ADMIN
       requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/NewProduct' }}}}
       responses:
-        '201': { $ref: '#/components/responses/ProductResult' }
+        '201': { $ref: '#/components/responses/AdminProductResult' }
         default: { $ref: '#/components/responses/Failure' }
   /products/{id}:
     get:
@@ -263,7 +272,7 @@ paths:
         - { $ref: '#/components/parameters/Id' }
       requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/EditProduct' }}}}
       responses:
-        '200': { $ref: '#/components/responses/ProductResult' }
+        '200': { $ref: '#/components/responses/AdminProductResult' }
         default: { $ref: '#/components/responses/Failure' }
   /products/{id}/archive:
     post:
@@ -273,8 +282,67 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/Id' }
       responses:
-        '200': { $ref: '#/components/responses/ProductResult' }
+        '200': { $ref: '#/components/responses/AdminProductResult' }
         default: { $ref: '#/components/responses/Failure' }
+  /admin/products:
+    get:
+      operationId: listAdminProducts
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/ProductPage' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Query' }
+        - { $ref: '#/components/parameters/Search' }
+        - { $ref: '#/components/parameters/Category' }
+        - { $ref: '#/components/parameters/Brand' }
+        - { $ref: '#/components/parameters/MinPrice' }
+        - { $ref: '#/components/parameters/MaxPrice' }
+        - { $ref: '#/components/parameters/ProductSort' }
+        - { $ref: '#/components/parameters/SortOrder' }
+        - { $ref: '#/components/parameters/ProductStatus' }
+      responses:
+        '200': { $ref: '#/components/responses/AdminProductList' }
+        default: { $ref: '#/components/responses/Failure' }
+    post:
+      operationId: createAdminProduct
+      security: [{bearer: []}]
+      x-role: ADMIN
+      requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/NewProduct' }}}}
+      responses:
+        '201': { $ref: '#/components/responses/AdminProductResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /admin/products/{id}:
+    patch:
+      operationId: editAdminProduct
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/EditProduct' }}}}
+      responses:
+        '200': { $ref: '#/components/responses/AdminProductResult' }
+        default: { $ref: '#/components/responses/Failure' }
+    delete:
+      operationId: archiveAdminProduct
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200': { $ref: '#/components/responses/AdminProductResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /admin/products/{id}/restore:
+    patch:
+      operationId: restoreProduct
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200': { $ref: '#/components/responses/AdminProductResult' }
+        default: { $ref: '#/components/responses/Failure' }
+
   /inventory:
     get:
       operationId: listInventory
@@ -424,7 +492,15 @@ components:
     Page: {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
     Limit: {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
     Query: {in: query, name: q, schema: {type: string, minLength: 1, maxLength: 120}}
-    InStock: {in: query, name: available, schema: {type: boolean}}
+    ProductPage: {in: query, name: page, schema: {type: integer, minimum: 1, maximum: 1000, default: 1}}
+    Search: {in: query, name: search, schema: {type: string, minLength: 1, maxLength: 120}}
+    Category: {in: query, name: category, schema: {type: string, minLength: 1, maxLength: 80}}
+    Brand: {in: query, name: brand, schema: {type: string, minLength: 1, maxLength: 80}}
+    MinPrice: {in: query, name: minPrice, schema: { $ref: '#/components/schemas/Positive' }}
+    MaxPrice: {in: query, name: maxPrice, schema: { $ref: '#/components/schemas/Positive' }}
+    ProductSort: {in: query, name: sortBy, schema: {type: string, enum: [name, price, createdAt], default: name}}
+    SortOrder: {in: query, name: sortOrder, schema: {type: string, enum: [asc, desc], default: asc}}
+    ProductStatus: {in: query, name: status, schema: {type: string, enum: [ACTIVE, ARCHIVED, ALL], default: ALL}}
     ProductId: {in: query, name: productId, schema: {$ref: '#/components/schemas/Id'}}
     SaleId: {in: query, name: saleId, schema: {$ref: '#/components/schemas/Id'}}
     State: {in: query, name: state, schema: {$ref: '#/components/schemas/State'}}
@@ -483,6 +559,27 @@ components:
             properties:
               requestId: {type: string}
               data: { $ref: '#/components/schemas/Product' }
+    AdminProductList:
+      description: Page of products including audit metadata
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId, meta]
+            properties:
+              requestId: {type: string}
+              data: {type: array, items: { $ref: '#/components/schemas/AdminProduct' }}
+              meta: { $ref: '#/components/schemas/Meta' }
+    AdminProductResult:
+      description: Product including audit metadata
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId]
+            properties:
+              requestId: {type: string}
+              data: { $ref: '#/components/schemas/AdminProduct' }
     BucketList:
       description: Page of Bucket
       content:
@@ -650,14 +747,25 @@ components:
       required: [loggedOut]
       properties:
         loggedOut: {type: boolean, const: true}
+    ProductLabel: {type: [string, 'null'], minLength: 1, maxLength: 80}
+    ProductImages:
+      type: array
+      maxItems: 8
+      uniqueItems: true
+      items: {type: string, format: uri, pattern: '^[Hh][Tt][Tt][Pp][Ss]://', maxLength: 2048}
     NewProduct:
       type: object
       additionalProperties: false
       required: [sku, name, priceMinor]
       properties:
-        sku: { $ref: '#/components/schemas/Sku' }
+        sku: {type: string, pattern: '^\s*[a-zA-Z0-9-]{1,40}\s*$'}
+        currency: {const: INR, default: INR}
         name: { $ref: '#/components/schemas/Name' }
         priceMinor: { $ref: '#/components/schemas/Positive' }
+        description: {type: [string, 'null'], minLength: 1, maxLength: 4000}
+        category: { $ref: '#/components/schemas/ProductLabel' }
+        brand: { $ref: '#/components/schemas/ProductLabel' }
+        images: { $ref: '#/components/schemas/ProductImages' }
     EditProduct:
       type: object
       additionalProperties: false
@@ -665,17 +773,50 @@ components:
       properties:
         name: { $ref: '#/components/schemas/Name' }
         priceMinor: { $ref: '#/components/schemas/Positive' }
+        description: {type: [string, 'null'], minLength: 1, maxLength: 4000}
+        category: { $ref: '#/components/schemas/ProductLabel' }
+        brand: { $ref: '#/components/schemas/ProductLabel' }
+        images: { $ref: '#/components/schemas/ProductImages' }
     Product:
       type: object
       additionalProperties: false
-      required: [id, sku, name, priceMinor, archivedAt, available]
+      required: [id, sku, slug, name, priceMinor, currency, description, category, brand, images]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         sku: { $ref: '#/components/schemas/Sku' }
+        slug: {type: string, pattern: '^[a-z0-9-]+-[0-9a-f]{24}$'}
+        currency: {const: INR}
         name: { $ref: '#/components/schemas/Name' }
         priceMinor: { $ref: '#/components/schemas/Positive' }
+        description: {type: [string, 'null'], minLength: 1, maxLength: 4000}
+        category: { $ref: '#/components/schemas/ProductLabel' }
+        brand: { $ref: '#/components/schemas/ProductLabel' }
+        images: { $ref: '#/components/schemas/ProductImages' }
+    AdminProduct:
+      type: object
+      additionalProperties: false
+      required: [id, sku, slug, name, priceMinor, currency, description, category, brand, images, status, archivedAt, createdBy, updatedBy, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        sku: { $ref: '#/components/schemas/Sku' }
+        slug: {type: string, pattern: '^[a-z0-9-]+-[0-9a-f]{24}$'}
+        currency: {const: INR}
+        name: { $ref: '#/components/schemas/Name' }
+        priceMinor: { $ref: '#/components/schemas/Positive' }
+        description: {type: [string, 'null'], minLength: 1, maxLength: 4000}
+        category: { $ref: '#/components/schemas/ProductLabel' }
+        brand: { $ref: '#/components/schemas/ProductLabel' }
+        images: { $ref: '#/components/schemas/ProductImages' }
+        status: {type: string, enum: [ACTIVE, ARCHIVED]}
         archivedAt: { $ref: '#/components/schemas/NullableDate' }
-        available: {type: boolean}
+        createdBy: { $ref: '#/components/schemas/Id' }
+        updatedBy: { $ref: '#/components/schemas/Id' }
+        createdAt: { $ref: '#/components/schemas/Date' }
+        updatedAt: { $ref: '#/components/schemas/Date' }
+      oneOf:
+        - properties: {status: {const: ACTIVE}, archivedAt: {type: 'null'}}
+        - properties: {status: {const: ARCHIVED}, archivedAt: { $ref: '#/components/schemas/Date' }}
+
     Bucket:
       type: object
       additionalProperties: false

@@ -13,6 +13,7 @@ export function createApp(
   logger: Logger,
   checks: HealthChecks,
   auth?: express.Router,
+  products?: express.Router,
 ) {
   const app = express();
   app.disable('x-powered-by');
@@ -33,6 +34,7 @@ export function createApp(
   });
   app.use(createRoutes(config.API_VERSION, checks));
   if (auth) app.use(`/api/${config.API_VERSION}/auth`, auth);
+  if (products) app.use(`/api/${config.API_VERSION}`, products);
   app.use(notFound);
   app.use(errorHandler);
   return app;

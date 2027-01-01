@@ -35,7 +35,7 @@ The two Redis nodes in the diagram are logical uses of one local instance. The r
 
 ## Request paths
 
-**Browse.** A public list query validates filters, restricts results to visible products and computes availability from active sales and their buckets. For detail reads, a cache may supply display metadata. Confirm visibility in MongoDB. Clients treat availability as a point-in-time observation.
+**Browse.** Phase 04 validates filters and reads projected ACTIVE products from MongoDB. Admin routes check the live session and role before reading the full catalog or changing a product. Future inventory and sales support will compute availability from active sales and their buckets. For detail reads, a cache may supply display metadata. Confirm visibility in MongoDB. Clients treat availability as a point-in-time observation.
 
 **Reserve.** Authenticate, validate the request and identify a previously committed key before checking the window. For a fresh attempt the service checks eligibility, conditionally debits stock, inserts an order, records RESERVE and binds the key in one transaction. After commit, submit a delayed job with a bounded wait. Response loss can be resolved using the same key.
 

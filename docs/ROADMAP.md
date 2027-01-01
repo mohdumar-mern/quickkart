@@ -13,8 +13,10 @@ Phase 01 covers documentation only. The time boxes are planning estimates for on
 - [x] Add configuration validation, Pino redaction, request IDs, Zod environment parsing, error envelopes, liveness and dependency readiness.
 - [x] Validate registration and login bodies and initialize the account, session and refresh-token indexes. Check their definitions in integration tests.
 - [x] Implement registration, login, rotating refresh sessions, current user, logout, logout-all, role guards and operator provisioning. Test replay, invalid credentials, role changes and duplicate-account refusal.
-- [ ] Add product and order request schemas and required indexes alongside those features.
-- [ ] Final two hours — implement product creation with a general bucket, updates, archival, catalog search, detail and pagination. Test visibility and duplicate SKUs. Wire sale-dependent checks on Day 2.
+- [x] Add interactive administrator password reset with atomic session revocation and rollback tests.
+- [x] Phase 04 — implement product schemas, indexes, creation, edits, archival, restore, public and admin search, detail and pagination. Test visibility and duplicate SKUs.
+- [ ] Phase 05 — backfill general buckets for existing products and initialize one with each new product. Wire sale-dependent checks on Day 2.
+- [ ] Add order request schemas and required indexes alongside orders.
 
 **Exit evidence** — documented working setup, a passing replica-set transaction check, auth tests and an admin-created product with zero stock.
 
