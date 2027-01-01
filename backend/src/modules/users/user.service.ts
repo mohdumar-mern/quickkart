@@ -21,6 +21,14 @@ export function hashPassword(password: string): Promise<string> {
   return argon2.hash(password, options);
 }
 
+export async function lookupActiveAdmin(db: Connection, email: string): Promise<string> {
+  const admin = await userModel(db)
+    .findOne({ email, role: 'ADMIN', status: 'ACTIVE' })
+    .select('_id');
+  if (!admin) throw new AppError(404, 'NOT_FOUND', 'Active administrator required.');
+  return admin._id.toHexString();
+}
+
 export async function createUsers(db: Connection) {
   const User = userModel(db);
   await User.createIndexes();
@@ -65,9 +73,7 @@ export async function createUsers(db: Connection) {
   }
 
   async function activeAdminId(email: string): Promise<string> {
-    const admin = await User.findOne({ email, role: 'ADMIN', status: 'ACTIVE' }).select('_id');
-    if (!admin) throw new AppError(404, 'NOT_FOUND', 'Active administrator required.');
-    return admin._id.toHexString();
+    return lookupActiveAdmin(db, email);
   }
 
   async function replaceAdminPassword(

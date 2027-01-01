@@ -1,5 +1,5 @@
-import { setTimeout as delay } from 'node:timers/promises';
-import { createHash } from 'node:crypto';
+import { recordRelease } from '../flash-sales/flash-sale.policy';
+import { keyDigest, resolveDuplicate } from '../../infrastructure/database/idempotency';
 import { mongo, Types, type ClientSession, type Connection } from 'mongoose';
 import { AppError } from '../../common/errors/app-error';
 import { transaction } from '../../infrastructure/database/transaction';
@@ -74,6 +74,8 @@ export async function availability(
 
 export function delta(kind: Movement['kind'], units: number): Balance {
   switch (kind) {
+    case 'ALLOCATE':
+    case 'RETURN':
     case 'ADJUST':
       return { available: units, reserved: 0, sold: 0 };
     case 'RESERVE':
@@ -88,7 +90,18 @@ export function delta(kind: Movement['kind'], units: number): Balance {
 
 type Event = Pick<
   Movement,
-  '_id' | 'productId' | 'saleId' | 'kind' | 'units' | 'orderId' | 'adminId' | 'keyHash' | 'reason'
+  | '_id'
+  | 'productId'
+  | 'saleId'
+  | 'kind'
+  | 'units'
+  | 'orderId'
+  | 'adminId'
+  | 'keyHash'
+  | 'reason'
+  | 'transferId'
+  | 'peerInventoryId'
+  | 'transferSaleId'
 >;
 
 async function change(
@@ -97,13 +110,13 @@ async function change(
   session: ClientSession,
   openingOnly = false,
   heldInventoryId?: Types.ObjectId,
+  now = new Date(),
 ): Promise<Movement> {
   requireTransaction(session);
   const { buckets, movements } = inventoryStore(db);
   const { kind, units, productId, saleId } = event;
   const changeBy = delta(kind, units);
   const target = { productId, saleId };
-  const now = new Date();
   const bounds = (difference: number) => ({
     $gte: Math.max(0, -difference),
     $lte: maxStock - Math.max(0, difference),
@@ -151,6 +164,11 @@ export function movementView(row: Movement) {
   return {
     id: row._id.toHexString(),
     inventoryId: row.inventoryId.toHexString(),
+    ...(row.transferId && {
+      transferId: row.transferId.toHexString(),
+      transferSaleId: row.transferSaleId?.toHexString(),
+      peerInventoryId: row.peerInventoryId?.toHexString(),
+    }),
     productId: row.productId.toHexString(),
     saleId: row.saleId?.toHexString() ?? null,
     orderId: row.orderId?.toHexString() ?? null,
@@ -180,7 +198,7 @@ export function prepareAdjustment(
   const scope = {
     adminId: new Types.ObjectId(identifier.parse(admin)),
     kind: 'ADJUST' as const,
-    keyHash: createHash('sha256').update(keySchema.parse(key)).digest('hex'),
+    keyHash: keyDigest(keySchema.parse(key)),
   };
   const { movements, buckets } = inventoryStore(db);
   const movementId = new Types.ObjectId();
@@ -255,16 +273,98 @@ export async function adjustStock(
       if (winner) return winner;
       const pattern: unknown = error.keyPattern;
       if (pattern && typeof pattern === 'object' && 'keyHash' in pattern) {
-        for (const ms of [25, 75, 200]) {
-          await delay(ms);
-          const committed = await recover();
-          if (committed) return committed;
-        }
-        throw new AppError(503, 'UNAVAILABLE', 'Retry the adjustment with the same key.');
+        return resolveDuplicate(recover);
       }
       throw inconsistent();
     }
     throw error;
+  }
+}
+
+export async function generalAvailable(
+  db: Connection,
+  productId: Types.ObjectId,
+): Promise<number | null> {
+  return (
+    (
+      await inventoryStore(db).buckets.findOne(
+        { productId, saleId: null },
+        { projection: { available: 1 } },
+      )
+    )?.available ?? null
+  );
+}
+
+export const bucketCollection = 'inventory';
+
+export async function saleBalance(
+  db: Connection,
+  session: ClientSession,
+  productId: Types.ObjectId,
+  saleId: Types.ObjectId,
+) {
+  const row = await inventoryStore(db).buckets.findOne({ productId, saleId }, { session });
+  if (!row) throw inconsistent();
+  return row;
+}
+
+// The sale owner inserts or guards the sale in this transaction. Neither caller
+// can choose an arbitrary bucket, debit a hold, or transfer between products.
+export async function transferStock(
+  db: Connection,
+  session: ClientSession,
+  input: {
+    productId: Types.ObjectId;
+    saleId: Types.ObjectId;
+    inventoryId: Types.ObjectId;
+    kind: 'ALLOCATE' | 'RETURN';
+    units: number;
+    adminId: Types.ObjectId | null;
+    now: Date;
+  },
+): Promise<void> {
+  requireTransaction(session);
+  const { productId, saleId, inventoryId, kind, units, adminId, now } = input;
+  if (!Number.isSafeInteger(units) || units <= 0 || units > maxStock) throw inconsistent();
+  const { buckets } = inventoryStore(db);
+  const general = await buckets.findOne({ productId, saleId: null }, { session });
+  if (!general) throw missingInventory();
+  if (general._id.equals(inventoryId)) throw inconsistent();
+  const allocate = kind === 'ALLOCATE';
+  if (allocate) {
+    if (!adminId) throw inconsistent();
+    await buckets.insertOne(
+      { ...initialBucket(productId), _id: inventoryId, saleId, createdAt: now, updatedAt: now },
+      { session },
+    );
+  }
+  const transferId = new Types.ObjectId();
+  const common = {
+    productId,
+    adminId,
+    kind,
+    transferId,
+    transferSaleId: saleId,
+    orderId: null,
+    keyHash: null,
+    reason: null,
+  };
+  for (const debit of [true, false]) {
+    const generalSide = allocate === debit;
+    await change(
+      db,
+      {
+        ...common,
+        _id: new Types.ObjectId(),
+        saleId: generalSide ? null : saleId,
+        peerInventoryId: generalSide ? inventoryId : general._id,
+        units: debit ? -units : units,
+      },
+      session,
+      false,
+      generalSide ? general._id : inventoryId,
+      now,
+    );
   }
 }
 
@@ -315,5 +415,6 @@ export async function applyReservation(
     false,
     hold?.inventoryId,
   );
+  if (kind === 'CANCEL' || kind === 'EXPIRE') await recordRelease(db, session, saleId);
   return movementView(row);
 }

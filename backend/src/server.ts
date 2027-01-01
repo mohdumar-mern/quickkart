@@ -7,6 +7,9 @@ import { createLogger } from './infrastructure/logger/logger';
 import { createRedisClient } from './infrastructure/redis/client';
 import { createAuth } from './modules/auth/auth.service';
 import { authRoutes } from './modules/auth/auth.routes';
+import { initializeSales } from './modules/flash-sales/flash-sale.model';
+import { runLifecycle } from './modules/flash-sales/flash-sale.lifecycle';
+import { saleRoutes } from './modules/flash-sales/flash-sale.routes';
 import { inventoryRoutes } from './modules/inventory/inventory.routes';
 import { productRoutes } from './modules/products/product.routes';
 import { createProducts } from './modules/products/product.service';
@@ -29,6 +32,7 @@ function run(config: Config) {
   const { signal } = controller;
   let database: Connection | undefined;
   let server: Server | undefined;
+  let lifecycle: Promise<void> | undefined;
 
   async function start() {
     logger.info('Starting API');
@@ -40,7 +44,10 @@ function run(config: Config) {
     logger.info('Authentication indexes initialized');
     const products = await createProducts(db);
     if (signal.aborted) return;
-    logger.info('Product and inventory indexes initialized');
+    await initializeSales(db);
+    if (signal.aborted) return;
+    logger.info('Product, inventory and flash sale indexes initialized');
+    lifecycle = runLifecycle(db, logger, signal);
     void redis.connect();
     const app = createApp(
       config,
@@ -53,6 +60,7 @@ function run(config: Config) {
       authRoutes(config, auth, redis.client),
       productRoutes(auth, products),
       inventoryRoutes(auth, db),
+      saleRoutes(auth, db),
     );
     server = createServer(app);
     server.on('error', () => stop('HTTP server error', 1));
@@ -74,6 +82,7 @@ function run(config: Config) {
         logger.error('HTTP shutdown failed');
       });
     }
+    await lifecycle;
     const results = await Promise.allSettled([database?.destroy(), redis.close()]);
     if (results.some((result) => result.status === 'rejected')) {
       process.exitCode = 1;

@@ -10,9 +10,9 @@ Under `backend/src/modules`, colocate routes, Zod schemas, controllers, services
 |---|---|---|
 | users | Accounts, Argon2id hashes, active profiles and role types | User model |
 | auth | Families, opaque refresh token history, access JWTs and route guards | User services, Redis limiter and token libraries |
-| products | Catalog reads, product creation, price changes, archive and restore | General bucket initialization and availability, future sale existence query |
+| products | Catalog reads, product creation, price changes, archive and restore | General bucket initialization and availability, sale dependencies for archival and pricing |
 | inventory | Buckets, guarded counter changes, movements, audit queries | Typed driver collections on the Mongoose connection |
-| sales | Immutable sale configuration, derived window state, allocation and returns | Product write guard, inventory transfers |
+| flash-sales | Immutable sale configuration, derived window state, allocation and returns | Product write guard, inventory transfers |
 | orders | Order state machine, idempotency records, ownership, simulation | Sale lookup, inventory, post-commit producer |
 | jobs | BullMQ adapter, delayed deliveries, recovery scans | Orders expiration, sales returns |
 | admin | Read-only dashboard projections | Feature query functions |
@@ -24,7 +24,7 @@ Keep product and sale cross-feature queries in small exported data functions to 
 1. Validate the principal, route and body before opening a session. Normalize IDs. Generate stable candidate IDs once per request. Avoid password hashing, HTTP calls, cache reads, queue work and externally visible side effects inside callbacks.
 2. Use a primary, snapshot reads and majority writes. Execute session operations sequentially. Return a domain result from the transaction, and send the HTTP response only after commit. Throw to abort partial writes. A due order that must be expired before returning 409 needs a **committed** expiration result.
 3. Use the driver transaction API with bounded retries (Phase 05 permits up to 60 callback retries within a 15-second retry window, jitter capped at 500 ms and up to three explicit commit calls with a 3-second server limit each). Retry the whole callback on labeled transient transaction failures, including write conflicts. Refresh time and reads. For an unknown commit result retry commit on that transaction. Avoid nested unbounded retry loops. See [MongoDB transaction error handling](https://www.mongodb.com/docs/drivers/node/current/crud/transactions/).
-4. On retry exhaustion or lost acknowledgment, do a fresh majority read by binding or order ID. Return a determinable result. Use 503 `UNAVAILABLE` for a known abort after retry exhaustion and 503 `OUTCOME_UNKNOWN` for unresolved commits. Clients retry order creation with the same key. Retry an ambiguous adjustment with its original key and input. Inspect the product by SKU or sale before repeating other ambiguous creates.
+4. On retry exhaustion or lost acknowledgment, do a fresh majority read by binding or order ID. Return a determinable result. Use 503 `UNAVAILABLE` for a known abort after retry exhaustion and 503 `OUTCOME_UNKNOWN` for unresolved commits. Clients retry order creation with the same key. Retry an ambiguous adjustment, sale creation or cancellation with the original key and input. Inspect the product by SKU before repeating an ambiguous product create.
 5. Treat duplicate keys by index name after abort. Resolve an order binding first, then the active entitlement, then retry a fresh attempt within budget if a race has already cleared. Map duplicate email and SKU to their named conflicts. Unexpected uniqueness errors are faults.
 
 ## Product and sale transactions
@@ -33,11 +33,13 @@ Keep product and sale cross-feature queries in small exported data functions to 
 - Create a product and its zero general bucket in one transaction. For older products use the explicit [inventory backfill](INVENTORY.md). No movement is due until a quantity changes.
 - Check for a committed ADJUST receipt before guarding the ACTIVE product by incrementing its revision. Check product supply for additions, then conditionally increment the bucket counters and revision. Append the ledger receipt from the preimage. An overdraw returns INSUFFICIENT_STOCK and a cap violation returns INVENTORY_LIMIT_EXCEEDED, both 409. Resolve duplicate receipts outside the aborted transaction.
 
-### Planned sale integration
+### Sale integration
 
-- For archive, write the product with an unarchived predicate and check for a sale ending after the decision time in the same transaction. Abort on a match. Sale creation also writes this product by incrementing its revision while unarchived. This shared write prevents concurrent archive and allocation from both passing stale reads.
-- For allocation, validate the latest product price and sale window. Debit general with `available >= allocation`, insert sale and matching sale bucket with the allocated units, append ALLOCATE and commit. Reject insufficient stock with `STOCK_LIMIT`. The price snapshot and preallocation keep product writes off the checkout path.
-- After sale end, read the sale bucket's available balance `n`. Skip zero. In one transaction require that same positive balance, debit it, add `n` to general, append RETURN. A conflict with a release restarts the attempt. Revisit ended sales on subsequent passes so a later expiration cannot strand stock.
+- Resolve committed create and cancellation keys before mutable state checks. See [receipts and lifecycle](FLASH_SALES.md).
+- Guard the ACTIVE product by incrementing revision. Capture its price and reject a non-cancelled interval where `existing.startsAt < endsAt && existing.endsAt > startsAt`. This write serializes concurrent attempts even when the overlap query initially finds no documents.
+- Archive writes the product and checks sale dependencies in the same transaction. Refuse future-ending non-cancelled sales or pending settlement. A price change checks ongoing promotion dependencies and uses the product revision to detect an intervening allocation.
+- Insert the sale and zero sale bucket. Conditionally debit general available, credit dedicated available and append both signed ALLOCATE legs with a common transfer ID. All writes use one session. Overdraw returns FLASH_SALE_INSUFFICIENT_STOCK.
+- A scheduled cancellation or due settlement guards the sale revision, updates the returned count and finalization timestamp, and moves positive available units back using paired RETURN entries. A release reopens settlement. The sale scanner processes up to 50 due rows per transition type on startup and ten seconds after each pass.
 
 ## Create order and reserve inventory
 

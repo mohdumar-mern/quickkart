@@ -4,7 +4,7 @@ QuickKart will use a modular monolith with API and worker entry points built fro
 
 ## Runtime architecture
 
-This diagram includes planned components. Phase 05 runs the API, MongoDB and Redis for rate limiting. Inventory operations and the [operator commands](INVENTORY.md) use MongoDB directly. Caching, sales, orders, workers and the browser client remain planned.
+This diagram includes planned components. Phase 06 runs the API, the in-process sale scanner, MongoDB and Redis for rate limiting. Inventory operations and the [operator commands](INVENTORY.md) use MongoDB directly. Caching, orders, workers and the browser client remain planned.
 
 ```mermaid
 flowchart LR
@@ -13,6 +13,7 @@ flowchart LR
     N --> A[Express API]
     subgraph Backend
         A --> D[Feature services]
+        S[API sale scanner] --> D
         W[BullMQ worker] --> D
         R[Recovery timer] --> D
     end
@@ -37,9 +38,11 @@ The two Redis nodes in the diagram are logical uses of one local instance. The r
 
 ## Request paths
 
-**Browse.** Read projected ACTIVE products and fetch general availability in one additional query per nonempty page. An uninitialized product has unknown availability. Sale availability will depend on the sale window and bucket.
+**Browse.** Read projected ACTIVE products and fetch general availability in one additional query per nonempty page. An uninitialized product has unknown availability. A separate flash sale projection joins product and inventory once per request. Availability requires an active window and positive sale stock.
 
 **Adjust.** After live session and ADMIN checks, a transaction guards the active product, conditionally updates general inventory and inserts an immutable movement. Its unique actor, operation and key digest also identify the original success. Read-only reconciliation checks the ledger and stored balances at one snapshot. Redis does not participate in stock decisions.
+
+**Schedule and settle.** [Flash sales](FLASH_SALES.md) use a shared product write to serialize campaign decisions. Creation freezes the list price and transfers general units into a dedicated bucket. Cancellation and end-of-sale processing return available units. A periodic API task discovers outstanding work from MongoDB after restarts. Reads derive effective status immediately from server time.
 
 ### Planned order paths
 

@@ -55,15 +55,15 @@ export async function guardAdjustment(
   db: Connection,
   productId: Types.ObjectId,
   session: ClientSession,
-): Promise<void> {
+) {
   // A real write conflicts with archive even when the bucket is a different document.
   // Keep product edit timestamps and edit authorship unchanged.
-  const result = await catalog(db).updateOne(
+  const result = await catalog(db).findOneAndUpdate(
     { _id: productId, status: 'ACTIVE', revision: { $lt: maxInt } },
     { $inc: { revision: 1 } },
-    { session },
+    { session, returnDocument: 'after', projection: { _id: 1, priceMinor: 1, name: 1 } },
   );
-  if (result.matchedCount) return;
+  if (result) return result;
   const row = await catalogEntry(db, productId, session);
   if (!row) throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found.');
   if (row.status === 'ARCHIVED')

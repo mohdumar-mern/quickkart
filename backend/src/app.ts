@@ -15,6 +15,7 @@ export function createApp(
   auth?: express.Router,
   products?: express.Router,
   inventory?: express.Router,
+  sales?: express.Router,
 ) {
   const app = express();
   app.disable('x-powered-by');
@@ -37,6 +38,7 @@ export function createApp(
   if (auth) app.use(`/api/${config.API_VERSION}/auth`, auth);
   if (products) app.use(`/api/${config.API_VERSION}`, products);
   if (inventory) app.use(`/api/${config.API_VERSION}`, inventory);
+  if (sales) app.use(`/api/${config.API_VERSION}`, sales);
   app.use(notFound);
   app.use(errorHandler);
   return app;

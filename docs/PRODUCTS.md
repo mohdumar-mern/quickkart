@@ -1,4 +1,4 @@
-# QuickKart products · Phases 04–05
+# QuickKart products · Phases 04–06
 
 The catalog implements the product portions of FR-003 and FR-004. See [business rules](BUSINESS_RULES.md), [indexes and migration](DATABASE.md#products) and the [OpenAPI contract](API.md).
 
@@ -131,6 +131,6 @@ Use a disposable database. Import the [collection](postman/QuickKart.postman_col
 3. Run **04 — Admin Products**. The script captures adminAccessToken separately, generates a new SKU and saves the returned productId. Verify the edit, archived 404, hidden search result, admin listing, restored public detail and logout.
 4. Run **05 — Negative Tests** with the same productId and productSku. It checks invalid filters, anonymous access, customer denial, duplicate SKU, invalid price and inventory injection. It logs out between roles. Each full run leaves a restored product. Use a fresh customer email for another run and respect auth rate limits.
 
-## Inventory and future sales
+## Inventory and flash sales
 
-Run the [explicit backfill](INVENTORY.md) for Phase 04 products, including archived records. Archived stock remains readable to admins. New adjustments require restoration. Continue with Postman folders 06 and 07 for inventory. Future sale creation and archive must contend on the product revision in a transaction and reject archive for any future-ending sale. Outstanding reservations after sale end retain their deadlines and frozen prices even after archive. Restore never reallocates units or restarts a sale. See [transaction design](LLD.md#product-and-sale-transactions).
+Run the [explicit backfill](INVENTORY.md) for Phase 04 products, including archived records. Archived stock remains readable to admins. New adjustments require restoration. Continue with Postman folders 06 and 07 for inventory. [Sale creation](FLASH_SALES.md) writes the product revision before checking overlap. A scheduled or active promotion blocks archival and changes to priceMinor with PRODUCT_IN_USE. Other metadata remains editable. A pending return blocks archival with FLASH_SALE_SETTLEMENT_PENDING. Cancellation or completed settlement clears the corresponding restriction. Public product availability still reflects general stock. Sale detail reports separate promotional availability. Outstanding reservations after sale end retain their deadlines and frozen prices even after archive. Restore never reallocates units or restarts a sale. See [transaction design](LLD.md#product-and-sale-transactions).
