@@ -1,6 +1,6 @@
 # QuickKart REST API
 
-**Phase 04** implements health, authentication and product endpoints. The remaining v1 operations are proposed. Paths in the operations table are relative to `/api/v1`. The embedded [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html) draft is intended for extraction once tooling is configured. Examples are illustrative.
+**Phase 05** implements health, authentication, product and inventory endpoints. The remaining v1 operations are proposed. Paths in the operations table are relative to `/api/v1`. The embedded [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html) draft is intended for extraction once tooling is configured. Examples are illustrative.
 
 ## Operational endpoints
 
@@ -18,7 +18,7 @@ Login and refresh return an access token and set the `refresh` cookie with HttpO
 
 Registration and login reject unexpected fields. Registration requires a trimmed name (1–100), email and password. Login accepts only email and password. Trim and lowercase emails. Preserve passwords exactly, with 12–128 Unicode code points. Logout accepts a missing cookie and still clears it. Logout-all requires Bearer authentication. The default per-IP limits per minute are five registrations, ten logins and thirty refresh attempts. Limit responses include `Retry-After` in seconds. See [examples and cookie handling](AUTHENTICATION.md).
 
-Reject malformed identifiers. Wire IDs are 24 hex characters. Return UTC ISO 8601 dates with a Z suffix and integer INR paise. A nullable field is present with null. Map database `_id` to `id`. Omit hashes, internal revisions and search keys.
+Reject malformed identifiers. Wire IDs are 24 hex characters. Return UTC ISO 8601 dates with a Z suffix and integer INR paise. A nullable field is present with null. Map database `_id` to `id`. Omit hashes, product revisions and search keys. ADMIN inventory responses include the ledger revision.
 
 ## Operations
 
@@ -41,6 +41,10 @@ Each row specifies the successful response inside `data`. A dash indicates no re
 | PATCH /admin/products/{id} or /products/{id} | ADMIN | EditProduct | 200 AdminProduct |
 | DELETE /admin/products/{id} or POST /products/{id}/archive | ADMIN | — | 200 AdminProduct with archivedAt |
 | PATCH /admin/products/{id}/restore | ADMIN | — | 200 AdminProduct with null archivedAt |
+| GET /admin/inventory | ADMIN | — | 200 General bucket list |
+| GET /admin/inventory/{productId} | ADMIN | — | 200 General bucket |
+| POST /admin/inventory/{productId}/adjustments | ADMIN | type, quantity, reason | 201 Movement |
+| GET /admin/inventory/{productId}/movements | ADMIN | — | 200 Movement list |
 | GET /inventory | ADMIN | — | 200 Bucket list |
 | POST /inventory/adjustments | ADMIN | productId, units, reason | 201 Movement |
 | GET /inventory/movements | ADMIN | — | 200 Movement list |
@@ -62,16 +66,20 @@ Every list accepts `page` (default 1) and `limit` (default 20, maximum 100). App
 | List | Optional filters | Order |
 |---|---|---|
 | Products | `q` or `search`, `category`, `brand`, `minPrice`, `maxPrice`, `sortBy`, `sortOrder`, admin only `status` | Normalized name ascending by default |
-| Inventory | `productId`, `saleId` | ID ascending |
-| Movements | `productId`, `saleId` | Newest first |
+| Inventory | `productId`, `search`, `status`, `stock`, `sortBy`, `sortOrder`, `saleId` on `/inventory` only | ID ascending |
+| Movements | `productId` unless in path, `saleId`, `type`, `from`, `to` | Newest first |
 | Sales | `productId`, `state` | Start ascending |
 | Orders, both views | `saleId`, `status` | Newest first |
 
-See [products](PRODUCTS.md) for examples, normalization and concurrency. Public reads exclude archived products and all audit fields. Product pages stop at 1000. Use literal case-insensitive name prefix `q` or a full-field or word prefix `search`. Brand and category use case-insensitive equality. Price bounds are inclusive positive int32 paise with minimum ≤ maximum. Sort by `name`, `price` or `createdAt` with `asc` or `desc`. Admin status accepts ACTIVE, ARCHIVED or ALL (default). Reject unsupported keys, repeated values and nested input. Phase 04 omits `available`. Future availability requires an active sale with an available unit. Sale `available` is the raw bucket count, which may be positive outside the window. Historical sales remain readable. An order read reports committed status even if a due expiration is still awaiting processing. Use `expiresAt` for the countdown. Stats report all-time confirmed orders, units and gross paise.
+See [products](PRODUCTS.md) for examples, normalization and concurrency. Public reads exclude archived products and all audit fields. Product pages stop at 1000. Use literal case-insensitive name prefix `q` or a full-field or word prefix `search`. Brand and category use case-insensitive equality. Price bounds are inclusive positive int32 paise with minimum ≤ maximum. Sort by `name`, `price` or `createdAt` with `asc` or `desc`. Admin status accepts ACTIVE, ARCHIVED or ALL (default). Reject unsupported keys, repeated values and nested input. Public product `available` reports positive general stock, false for zero and null before backfill. Phase 06 will distinguish active sale availability. Sale `available` is the raw bucket count, which may be positive outside the window. Historical sales remain readable. An order read reports committed status even if a due expiration is still awaiting processing. Use `expiresAt` for the countdown. Stats report all-time confirmed orders, units and gross paise.
 
 ## Examples and retry contract
 
-A launch request uses `POST /api/v1/orders` with `Idempotency-Key: mug-launch-000001`. Require 16–128 letters, digits, underscores or hyphens. No other route requires this header.
+Both stock adjustment routes require `Idempotency-Key` (16–128 ASCII letters, digits, underscores or hyphens). Send STOCK_IN or STOCK_OUT with a positive int32 quantity and a trimmed 1–200 character reason. The signed route uses positive or negative nonzero units. A retry by the same admin with the same product, signed units and trimmed reason returns the initial 201 movement with `Idempotency-Replayed: true`. Changed input conflicts. Keep the original key on timeout or 503. See [inventory](INVENTORY.md) for examples and retention.
+
+Inventory pages stop at 1000. Search uses product or SKU prefixes. Stock accepts LOW (1–5), OUT (0) or IN (>0). Sort by id, available, updatedAt, name or sku. Product status defaults to ALL. History filters use inclusive UTC instants with from ≤ to.
+
+A future launch request uses `POST /api/v1/orders` with `Idempotency-Key: mug-launch-000001`. Require 16–128 letters, digits, underscores or hyphens.
 
 ```json
 {"saleId":"000000000000000000000004","quantity":1}
@@ -96,11 +104,11 @@ A successful reservation returns 201 with a new request ID for each HTTP exchang
 }
 ```
 
-The scope is customer plus CREATE_ORDER plus key. Repeating a committed key and normalized body replays the initial 201 data indefinitely. Read the order for live status. Another valid body with that key conflicts even if the sale ended. An unsuccessful attempt does not consume a key. After a cancelled or expired success, use a fresh key to reserve again. On timeout or 503, reuse the original key and body. For uncertain admin mutations inspect the catalog or audit history before resubmitting.
+The scope is customer plus CREATE_ORDER plus key. Repeating a committed key and normalized body replays the initial 201 data indefinitely. Read the order for live status. Another valid body with that key conflicts even if the sale ended. An unsuccessful attempt does not consume a key. After a cancelled or expired success, use a fresh key to reserve again. On timeout or 503, reuse the original key and body. Inspect the catalog before repeating ambiguous product creates.
 
 ```json
 {
-  "data":[{"id":"000000000000000000000003","sku":"MUG-1","name":"Travel mug","slug":"travel-mug-000000000000000000000003","priceMinor":15000,"currency":"INR","description":null,"category":null,"brand":null,"images":[]}],
+  "data":[{"id":"000000000000000000000003","sku":"MUG-1","name":"Travel mug","slug":"travel-mug-000000000000000000000003","priceMinor":15000,"currency":"INR","description":null,"category":null,"brand":null,"images":[],"available":false}],
   "meta":{"page":1,"limit":20,"hasNext":false},
   "requestId":"req-42"
 }
@@ -116,12 +124,15 @@ Use stable codes for client decisions. Messages are safe display text. Never inc
 
 | HTTP | Code | Meaning |
 |---|---|---|
+| 400 | INVALID_QUANTITY, INVALID_ADJUSTMENT, IDEMPOTENCY_KEY_REQUIRED | Invalid stock input or missing key |
 | 400 | VALIDATION_ERROR | Invalid JSON, header, query, body, quantity, price or window |
 | 401 | INVALID_CREDENTIALS, UNAUTHENTICATED, SESSION_REVOKED | Failed login, invalid or expired credentials, revoked session or detected reuse |
 | 403 | FORBIDDEN, ORIGIN_DENIED | Wrong role or disallowed origin |
+| 404 | PRODUCT_NOT_FOUND, INVENTORY_NOT_FOUND | Missing product or general bucket |
 | 404 | NOT_FOUND | Missing resource, hidden product or another customer's order |
 | 409 | EMAIL_TAKEN, SKU_TAKEN, SLUG_TAKEN | Email, SKU or slug conflict |
 | 409 | PRODUCT_CONFLICT | Concurrent change or revision limit |
+| 409 | INSUFFICIENT_STOCK, INVENTORY_LIMIT_EXCEEDED, INVENTORY_CONFLICT | Overdraw, capacity or competing inventory operation |
 | 409 | PRODUCT_IN_USE, PRODUCT_ARCHIVED, STOCK_LIMIT | Future-ending sale blocks archive, archived product mutation, or impossible adjustment or allocation |
 | 409 | SALE_NOT_ACTIVE, SOLD_OUT | Outside window or no available units |
 | 409 | RESERVATION_EXISTS, ALREADY_PURCHASED | Pending or confirmed entitlement |
@@ -130,7 +141,7 @@ Use stable codes for client decisions. Messages are safe display text. Never inc
 | 413 | PAYLOAD_TOO_LARGE | JSON request body exceeds 64 KiB |
 | 415 | UNSUPPORTED_ENCODING | Unsupported JSON charset or content encoding |
 | 429 | RATE_LIMITED | Request limit exceeded, respect Retry-After |
-| 500 | INTERNAL_ERROR | Unexpected fault or inventory invariant violation |
+| 500 | INTERNAL_ERROR, INVENTORY_INCONSISTENT | Unexpected fault or inventory invariant violation |
 | 503 | UNAVAILABLE, OUTCOME_UNKNOWN | Dependency unavailable or commit cannot be resolved |
 
 Repeating confirmation on CONFIRMED or cancellation on CANCELLED returns 200 unchanged, regardless of the original deadline. Late owner actions on a still-pending order commit expiration before responding 409. There is no public expiration endpoint. See the [decision table](BUSINESS_RULES.md).
@@ -343,15 +354,75 @@ paths:
         '200': { $ref: '#/components/responses/AdminProductResult' }
         default: { $ref: '#/components/responses/Failure' }
 
+  /admin/inventory:
+    get:
+      operationId: listGeneralInventory
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/ProductPage' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/ProductId' }
+        - { $ref: '#/components/parameters/Search' }
+        - { $ref: '#/components/parameters/ProductStatus' }
+        - { $ref: '#/components/parameters/StockFilter' }
+        - { $ref: '#/components/parameters/InventorySort' }
+        - { $ref: '#/components/parameters/SortOrder' }
+      responses:
+        '200': { $ref: '#/components/responses/BucketList' }
+        default: { $ref: '#/components/responses/Failure' }
+  /admin/inventory/{productId}:
+    get:
+      operationId: getGeneralInventory
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/InventoryProduct' }
+      responses:
+        '200': { $ref: '#/components/responses/BucketResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /admin/inventory/{productId}/adjustments:
+    post:
+      operationId: adjustGeneralInventory
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/InventoryProduct' }
+        - { $ref: '#/components/parameters/Key' }
+      requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/StockAdjustment' }}}}
+      responses:
+        '201': { $ref: '#/components/responses/MovementResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /admin/inventory/{productId}/movements:
+    get:
+      operationId: productMovements
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/InventoryProduct' }
+        - { $ref: '#/components/parameters/ProductPage' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/SaleId' }
+        - { $ref: '#/components/parameters/MovementFilter' }
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+      responses:
+        '200': { $ref: '#/components/responses/MovementList' }
+        default: { $ref: '#/components/responses/Failure' }
   /inventory:
     get:
       operationId: listInventory
       security: [{bearer: []}]
       x-role: ADMIN
       parameters:
-        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/ProductPage' }
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/ProductId' }
+        - { $ref: '#/components/parameters/Search' }
+        - { $ref: '#/components/parameters/ProductStatus' }
+        - { $ref: '#/components/parameters/StockFilter' }
+        - { $ref: '#/components/parameters/InventorySort' }
+        - { $ref: '#/components/parameters/SortOrder' }
         - { $ref: '#/components/parameters/SaleId' }
       responses:
         '200': { $ref: '#/components/responses/BucketList' }
@@ -361,6 +432,8 @@ paths:
       operationId: adjustInventory
       security: [{bearer: []}]
       x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/Key' }
       requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/Adjustment' }}}}
       responses:
         '201': { $ref: '#/components/responses/MovementResult' }
@@ -371,10 +444,13 @@ paths:
       security: [{bearer: []}]
       x-role: ADMIN
       parameters:
-        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/ProductPage' }
         - { $ref: '#/components/parameters/Limit' }
-        - { $ref: '#/components/parameters/ProductId' }
         - { $ref: '#/components/parameters/SaleId' }
+        - { $ref: '#/components/parameters/MovementFilter' }
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+        - { $ref: '#/components/parameters/ProductId' }
       responses:
         '200': { $ref: '#/components/responses/MovementList' }
         default: { $ref: '#/components/responses/Failure' }
@@ -501,6 +577,12 @@ components:
     ProductSort: {in: query, name: sortBy, schema: {type: string, enum: [name, price, createdAt], default: name}}
     SortOrder: {in: query, name: sortOrder, schema: {type: string, enum: [asc, desc], default: asc}}
     ProductStatus: {in: query, name: status, schema: {type: string, enum: [ACTIVE, ARCHIVED, ALL], default: ALL}}
+    InventoryProduct: {in: path, name: productId, required: true, schema: {$ref: '#/components/schemas/Id'}}
+    StockFilter: {in: query, name: stock, schema: {type: string, enum: [LOW, OUT, IN]}}
+    InventorySort: {in: query, name: sortBy, schema: {type: string, enum: [id, name, sku, updatedAt, available], default: id}}
+    MovementFilter: {in: query, name: type, schema: {$ref: '#/components/schemas/MovementType'}}
+    From: {in: query, name: from, schema: {$ref: '#/components/schemas/Date'}}
+    To: {in: query, name: to, schema: {$ref: '#/components/schemas/Date'}}
     ProductId: {in: query, name: productId, schema: {$ref: '#/components/schemas/Id'}}
     SaleId: {in: query, name: saleId, schema: {$ref: '#/components/schemas/Id'}}
     State: {in: query, name: state, schema: {$ref: '#/components/schemas/State'}}
@@ -580,6 +662,16 @@ components:
             properties:
               requestId: {type: string}
               data: { $ref: '#/components/schemas/AdminProduct' }
+    BucketResult:
+      description: General stock for one product
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId]
+            properties:
+              requestId: {type: string}
+              data: { $ref: '#/components/schemas/Bucket' }
     BucketList:
       description: Page of Bucket
       content:
@@ -592,7 +684,9 @@ components:
               data: {type: array, items: { $ref: '#/components/schemas/Bucket' }}
               meta: { $ref: '#/components/schemas/Meta' }
     MovementResult:
-      description: Movement
+      description: Original committed adjustment
+      headers:
+        Idempotency-Replayed: {schema: {type: boolean}, description: True on successful replay}
       content:
         application/json:
           schema:
@@ -780,8 +874,9 @@ components:
     Product:
       type: object
       additionalProperties: false
-      required: [id, sku, slug, name, priceMinor, currency, description, category, brand, images]
+      required: [id, sku, slug, name, priceMinor, currency, description, category, brand, images, available]
       properties:
+        available: {type: [boolean, 'null'], description: Positive general stock or null if uninitialized}
         id: { $ref: '#/components/schemas/Id' }
         sku: { $ref: '#/components/schemas/Sku' }
         slug: {type: string, pattern: '^[a-z0-9-]+-[0-9a-f]{24}$'}
@@ -817,17 +912,40 @@ components:
         - properties: {status: {const: ACTIVE}, archivedAt: {type: 'null'}}
         - properties: {status: {const: ARCHIVED}, archivedAt: { $ref: '#/components/schemas/Date' }}
 
+    Balance:
+      type: object
+      additionalProperties: false
+      required: [available, reserved, sold]
+      properties:
+        available: { $ref: '#/components/schemas/Stock' }
+        reserved: { $ref: '#/components/schemas/Stock' }
+        sold: { $ref: '#/components/schemas/Stock' }
     Bucket:
       type: object
       additionalProperties: false
-      required: [id, productId, saleId, available, reserved, sold]
+      required: [id, productId, saleId, bucketType, name, sku, status, available, reserved, sold, revision, createdAt, updatedAt]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         productId: { $ref: '#/components/schemas/Id' }
         saleId: { $ref: '#/components/schemas/NullableId' }
+        bucketType: {type: string, enum: [GENERAL, FLASH_SALE]}
+        name: { $ref: '#/components/schemas/Name' }
+        sku: { $ref: '#/components/schemas/Sku' }
+        status: {type: string, enum: [ACTIVE, ARCHIVED]}
         available: { $ref: '#/components/schemas/Stock' }
         reserved: { $ref: '#/components/schemas/Stock' }
         sold: { $ref: '#/components/schemas/Stock' }
+        revision: { $ref: '#/components/schemas/Stock' }
+        createdAt: { $ref: '#/components/schemas/Date' }
+        updatedAt: { $ref: '#/components/schemas/Date' }
+    StockAdjustment:
+      type: object
+      additionalProperties: false
+      required: [type, quantity, reason]
+      properties:
+        type: {type: string, enum: [STOCK_IN, STOCK_OUT]}
+        quantity: { $ref: '#/components/schemas/Positive' }
+        reason: { $ref: '#/components/schemas/Reason' }
     Adjustment:
       type: object
       additionalProperties: false
@@ -836,19 +954,26 @@ components:
         productId: { $ref: '#/components/schemas/Id' }
         units: { $ref: '#/components/schemas/Delta' }
         reason: { $ref: '#/components/schemas/Reason' }
+    MovementType: {type: string, enum: [STOCK_IN, STOCK_OUT, RESERVE, CONFIRM, CANCEL, EXPIRE]}
     Movement:
       type: object
       additionalProperties: false
-      required: [id, productId, saleId, orderId, adminId, kind, units, reason, createdAt]
+      required: [id, inventoryId, productId, saleId, orderId, adminId, kind, units, type, quantity, reason, revision, balanceBefore, balanceAfter, createdAt]
       properties:
         id: { $ref: '#/components/schemas/Id' }
+        inventoryId: { $ref: '#/components/schemas/Id' }
         productId: { $ref: '#/components/schemas/Id' }
         saleId: { $ref: '#/components/schemas/NullableId' }
         orderId: { $ref: '#/components/schemas/NullableId' }
         adminId: { $ref: '#/components/schemas/NullableId' }
-        kind: {type: string, enum: [ADJUST, ALLOCATE, RETURN, RESERVE, CONFIRM, CANCEL, EXPIRE]}
+        kind: {type: string, enum: [ADJUST, RESERVE, CONFIRM, CANCEL, EXPIRE]}
         units: { $ref: '#/components/schemas/Delta' }
+        type: { $ref: '#/components/schemas/MovementType' }
+        quantity: { $ref: '#/components/schemas/Positive' }
         reason: {anyOf: [{$ref: '#/components/schemas/Reason'}, {type: 'null'}]}
+        revision: { $ref: '#/components/schemas/Positive' }
+        balanceBefore: { $ref: '#/components/schemas/Balance' }
+        balanceAfter: { $ref: '#/components/schemas/Balance' }
         createdAt: { $ref: '#/components/schemas/Date' }
     NewSale:
       type: object

@@ -1,8 +1,8 @@
 # QuickKart
 
-**Under development · Phase 04 · Product management and catalog**
+**Under development · Phase 05 · Inventory management and stock ledger**
 
-QuickKart is a flash-sale and inventory platform under development. Express serves health checks, customer registration, login, current user, refresh rotation and logout. Visitors can search active products. Admins can create, edit, archive, restore and inspect products. MongoDB owns sessions and Redis shares rate limits across instances. Inventory, ordering, worker, frontend and load-test features are planned.
+QuickKart is a flash-sale and inventory platform under development. Express serves health checks, customer registration, login, current user, refresh rotation and logout. Visitors can search active products. Admins can create, edit, archive, restore and inspect products. MongoDB owns sessions and Redis shares rate limits across instances. Admins can adjust general stock and inspect the movement ledger. Ordering, workers, frontend and load tests remain planned.
 
 ## The problem
 
@@ -18,7 +18,7 @@ A sale has one unit left. Two customers reserve it at once, one connection times
 
 ## Planned features
 
-Customers will browse timed discounts, reserve a unit, simulate payment or cancel, and review order history. Admins will adjust stock, allocate sale inventory, inspect movements and monitor orders and confirmed sales.
+Customers will browse timed discounts, reserve a unit, simulate payment or cancel, and review order history. Admins will also allocate sale inventory and monitor orders and confirmed sales.
 
 ## Architecture
 
@@ -70,7 +70,11 @@ Import the [Postman collection](docs/postman/QuickKart.postman_collection.json) 
 
 ### Try the catalog
 
-Browse [active products](http://127.0.0.1:3000/api/v1/products) or [search by prefix](http://127.0.0.1:3000/api/v1/products?search=iphone&sortBy=price&sortOrder=asc). The list starts empty on a fresh database. Use an existing active ADMIN and run `npm run seed:products` from `backend/` with a temporary `ADMIN_EMAIL` in development. See [product setup and Postman sequence](docs/PRODUCTS.md). Prices use integer INR paise. Stock initialization, sale restrictions and availability are future work.
+Browse [active products](http://127.0.0.1:3000/api/v1/products) or [search by prefix](http://127.0.0.1:3000/api/v1/products?search=iphone&sortBy=price&sortOrder=asc). The list starts empty on a fresh database. Use an existing active ADMIN and run `npm run seed:products` from `backend/` with a temporary `ADMIN_EMAIL` in development. See [product setup and Postman sequence](docs/PRODUCTS.md). Prices use integer INR paise. New products start with zero general stock. Public `available` is null until an older product has a bucket.
+
+### Inventory
+
+From `backend/`, preview existing products with `npm run inventory:backfill -- --dry-run`. Review the target and counts before applying `npm run inventory:backfill`. Run `npm run inventory:reconcile` to verify balances. Optional `npm run seed:inventory` adds development demo stock once. See the [operator guide and Postman workflow](docs/INVENTORY.md) for prerequisites and Phase 04 demo selection. Startup never backfills or seeds products.
 
 ### Checks and diagnostics
 
@@ -100,6 +104,7 @@ If startup stalls, check `docker version`, `docker compose ps` and `docker compo
 | [Authentication](docs/AUTHENTICATION.md) | Sessions, role checks, security decisions and Postman instructions |
 | [Business rules](docs/BUSINESS_RULES.md) | Stock accounting, sale windows and order decisions |
 | [High-level design](docs/HLD.md) | Components, deployment and failure handling |
+| [Inventory](docs/INVENTORY.md) | Adjustments, replay, backfill, seed and reconciliation |
 | [Low-level design](docs/LLD.md) | Reservation, retry and recovery algorithms |
 | [Database design](docs/DATABASE.md) | Collections, indexes and worked inventory example |
 | [REST API and OpenAPI draft](docs/API.md) | Routes, payloads, errors and replay behavior |

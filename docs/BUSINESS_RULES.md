@@ -40,6 +40,8 @@ For a positive quantity `n`, deltas are relative to committed stock. A dash mean
 
 ## Product lifecycle
 
+BR-026 covers [inventory adjustments](INVENTORY.md). A fresh active ADMIN request supplies a positive int32 quantity, STOCK_IN or STOCK_OUT and a trimmed reason. The signed alias follows the same rules. Store one permanent successful binding per admin, ADJUST and key together with the movement. Match product, signed quantity and reason on replay, even after archival. Reject a changed payload with 409. Aborted attempts leave no binding. A zero opening balance has revision zero and no movement. Cap total product supply and each revision at 2,147,483,647.
+
 BR-025 implements [Phase 04 catalog rules](PRODUCTS.md). Only an active ADMIN with a live session can create or edit products, archive, restore or read the admin list. Keep the uppercase SKU and generated slug unique and immutable across both states. BR-006 applies to list prices. An edit requires ACTIVE and the same revision used for validation. Archive sets ARCHIVED and a UTC timestamp. Restore sets ACTIVE and clears the timestamp. Repeating the current state preserves audit fields. Public reads include ACTIVE only.
 
 ```mermaid
@@ -50,7 +52,7 @@ stateDiagram-v2
     ARCHIVED --> ACTIVE : restore
 ```
 
-BR-008's sale check applies once sales exist. Phase 04 writes only product metadata. Archival will preserve outstanding holds under BR-013.
+BR-008's sale check applies once sales exist. Archive preserves balances and history. New adjustments require ACTIVE. An adjustment writes the product revision in the stock transaction so it must serialize with archival. Archival will preserve outstanding holds under BR-013.
 
 ## Order lifecycle
 

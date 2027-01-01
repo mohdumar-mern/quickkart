@@ -49,6 +49,17 @@ For a production-mode host check after `npm run build`, set `$env:NODE_ENV = 'pr
 
 The API creates the product collection with a MongoDB validator and awaits index creation before listening. See [product constraints and migration](DATABASE.md#products) if a pre-existing development collection prevents startup. Product tests use unique `quickkart_test_<random>` databases and remove only the exact generated database after verification. No additional runtime environment keys are required.
 
+## Inventory operations
+
+Startup verifies inventory validators and indexes before accepting traffic. Use the configured loopback replica-set URI when running commands on the host. No new environment keys are needed. Inventory tests use disposable, name-checked databases. See [inventory operations](INVENTORY.md) before writing to an existing database.
+
+| Command from backend | Effect |
+|---|---|
+| `npm run inventory:backfill -- --dry-run` | Read-only preview of missing buckets |
+| `npm run inventory:backfill` | Insert only missing zero general buckets |
+| `npm run seed:inventory` | Development only, temporary ADMIN_EMAIL, optional repeated `-- --legacy-id=<productId>` for verified old demos |
+| `npm run inventory:reconcile` | Read-only snapshot report, exit 2 on discrepancies |
+
 ## Troubleshooting
 
 | Symptom | Checks |

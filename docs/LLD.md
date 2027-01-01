@@ -10,8 +10,8 @@ Under `backend/src/modules`, colocate routes, Zod schemas, controllers, services
 |---|---|---|
 | users | Accounts, Argon2id hashes, active profiles and role types | User model |
 | auth | Families, opaque refresh token history, access JWTs and route guards | User services, Redis limiter and token libraries |
-| products | Catalog reads, product creation, price changes, archive and restore | Future inventory initialization and sale existence query |
-| inventory | Buckets, guarded counter changes, movements, audit queries | Mongoose via supplied session |
+| products | Catalog reads, product creation, price changes, archive and restore | General bucket initialization and availability, future sale existence query |
+| inventory | Buckets, guarded counter changes, movements, audit queries | Typed driver collections on the Mongoose connection |
 | sales | Immutable sale configuration, derived window state, allocation and returns | Product write guard, inventory transfers |
 | orders | Order state machine, idempotency records, ownership, simulation | Sale lookup, inventory, post-commit producer |
 | jobs | BullMQ adapter, delayed deliveries, recovery scans | Orders expiration, sales returns |
@@ -23,20 +23,25 @@ Keep product and sale cross-feature queries in small exported data functions to 
 
 1. Validate the principal, route and body before opening a session. Normalize IDs. Generate stable candidate IDs once per request. Avoid password hashing, HTTP calls, cache reads, queue work and externally visible side effects inside callbacks.
 2. Use a primary, snapshot reads and majority writes. Execute session operations sequentially. Return a domain result from the transaction, and send the HTTP response only after commit. Throw to abort partial writes. A due order that must be expired before returning 409 needs a **committed** expiration result.
-3. Use the driver transaction API with a bounded operation budget (initial target 5 seconds). Retry the whole callback on labeled transient transaction failures, including write conflicts. Refresh time and reads. For an unknown commit result retry commit on that transaction. Avoid nested unbounded retry loops. See [MongoDB transaction error handling](https://www.mongodb.com/docs/drivers/node/current/crud/transactions/).
-4. On retry exhaustion or lost acknowledgment, do a fresh majority read by binding or order ID. Return a determinable result. Use 503 `UNAVAILABLE` for a known abort after retry exhaustion and 503 `OUTCOME_UNKNOWN` for unresolved commits. Clients retry order creation with the same key. An admin must inspect movements or sales before resubmitting an ambiguous adjustment or allocation.
+3. Use the driver transaction API with bounded retries (Phase 05 permits up to 60 callback retries within a 15-second retry window, jitter capped at 500 ms and up to three explicit commit calls with a 3-second server limit each). Retry the whole callback on labeled transient transaction failures, including write conflicts. Refresh time and reads. For an unknown commit result retry commit on that transaction. Avoid nested unbounded retry loops. See [MongoDB transaction error handling](https://www.mongodb.com/docs/drivers/node/current/crud/transactions/).
+4. On retry exhaustion or lost acknowledgment, do a fresh majority read by binding or order ID. Return a determinable result. Use 503 `UNAVAILABLE` for a known abort after retry exhaustion and 503 `OUTCOME_UNKNOWN` for unresolved commits. Clients retry order creation with the same key. Retry an ambiguous adjustment with its original key and input. Inspect the product by SKU or sale before repeating other ambiguous creates.
 5. Treat duplicate keys by index name after abort. Resolve an order binding first, then the active entitlement, then retry a fresh attempt within budget if a race has already cleared. Map duplicate email and SKU to their named conflicts. Unexpected uniqueness errors are faults.
 
 ## Product and sale transactions
 
-- Phase 04 uses atomic single-document writes. Validate edits against the merged product, then guard by ACTIVE and the observed revision. Update search keys, audit fields and revision together. Archive and restore require the opposite state and update status and timestamp together. Repeated transitions read the unchanged result. See [products](PRODUCTS.md).
-- In Phase 05, backfill general buckets idempotently and create each new product and zero general bucket together. The remaining steps describe future inventory and sales integration.
+- Product edits and lifecycle changes use atomic single-document writes. Validate edits against the merged product, then guard by ACTIVE and the observed revision. Update search keys, audit fields and revision together. Archive and restore require the opposite state and update status and timestamp together. Repeated transitions read the unchanged result. See [products](PRODUCTS.md).
+- Create a product and its zero general bucket in one transaction. For older products use the explicit [inventory backfill](INVENTORY.md). No movement is due until a quantity changes.
+- Check for a committed ADJUST receipt before guarding the ACTIVE product by incrementing its revision. Check product supply for additions, then conditionally increment the bucket counters and revision. Append the ledger receipt from the preimage. An overdraw returns INSUFFICIENT_STOCK and a cap violation returns INVENTORY_LIMIT_EXCEEDED, both 409. Resolve duplicate receipts outside the aborted transaction.
+
+### Planned sale integration
+
 - For archive, write the product with an unarchived predicate and check for a sale ending after the decision time in the same transaction. Abort on a match. Sale creation also writes this product by incrementing its revision while unarchived. This shared write prevents concurrent archive and allocation from both passing stale reads.
-- Adjust general available with a guarded increment. Check product supply against the int32 cap in the same snapshot and require enough general stock for a debit. Append ADJUST. A missing product is 404. Insufficient units or excess capacity is 409 `STOCK_LIMIT`.
 - For allocation, validate the latest product price and sale window. Debit general with `available >= allocation`, insert sale and matching sale bucket with the allocated units, append ALLOCATE and commit. Reject insufficient stock with `STOCK_LIMIT`. The price snapshot and preallocation keep product writes off the checkout path.
 - After sale end, read the sale bucket's available balance `n`. Skip zero. In one transaction require that same positive balance, debit it, add `n` to general, append RETURN. A conflict with a release restarts the attempt. Revisit ended sales on subsequent passes so a later expiration cannot strand stock.
 
 ## Create order and reserve inventory
+
+Phase 07 will guard authoritative order state and invoke the [internal stock primitives](INVENTORY.md) in its transaction. The following order and worker algorithms are planned.
 
 ```mermaid
 sequenceDiagram
