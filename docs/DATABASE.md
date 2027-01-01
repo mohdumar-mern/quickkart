@@ -7,7 +7,7 @@ Use a replica set, including a single voting member for local development. Creat
 - Names below are collection and persisted field names. Every collection has a required BSON ObjectId `_id` generated on insert, its unique primary index and a required BSON Date `createdAt` set from server UTC time. No other implicit fields or indexes are assumed. Disable the Mongoose version key unless explicitly needed.
 - `id` means ObjectId, `date` means BSON Date, `int` means BSON int32 and `text` means a bounded string. Prices are positive int32 paise. Quantities and versions must fit int32. Reject overflow before writes and enforce resulting types and ranges with collection validators. Use an exact wider integer for aggregates.
 - All listed fields are required. `?` means required but nullable with default null. `=` specifies another default. Otherwise supply a value on creation. Require trimmed nonempty text, reject unknown write fields and validate cross-document references in the service transaction. No cascading deletes.
-- Examples use JSON with ObjectIds as hex strings and Dates as UTC strings for readability. They illustrate one reservation. Each named index below is additional to `_id`. Keys ascend unless marked `-1`. Both refresh sessions and their token histories use TTL cleanup. Phase 03 enforces auth field validation in Zod and Mongoose and builds the declared indexes before listening. Phases 04–05 add products, inventory and inventoryMovements. Sales, orders and their separate idempotencyRecords remain planned.
+- Examples use JSON with ObjectIds as hex strings and Dates as UTC strings for readability. They illustrate one reservation. Each named index below is additional to `_id`. Keys ascend unless marked `-1`. Both refresh sessions and their token histories use TTL cleanup. Phase 03 enforces auth field validation in Zod and Mongoose and builds the declared indexes before listening. Phases 04–05 add products, inventory and inventoryMovements. Phase 06 adds flashSales. Orders and their separate idempotencyRecords remain planned.
 
 ```mermaid
 erDiagram
@@ -102,7 +102,7 @@ Products own catalog metadata. Optional server-only Boolean `demoSeed` identifie
 | status, archivedAt | ACTIVE and null, or ARCHIVED and a date |
 | createdBy, updatedBy | admin ObjectIds → users, original creator immutable |
 | createdAt, updatedAt | server UTC dates |
-| revision | int = 0, nonnegative, increment on edit, archive and restore. Future sale creation will also increment it |
+| revision | int = 0, nonnegative, increment on edit, archive, restore, general adjustment and sale creation |
 
 All keys ascend. Status equality works across both visibility states and replaces the proposed archivedAt prefix, which would range over many timestamps for archived results.
 
@@ -129,14 +129,35 @@ New product inserts create general inventory transactionally. Use [backfill](INV
 
 ## flashSales
 
-| Fields | Type and constraints |
-|---|---|
-| productId | id → products, unarchived at allocation |
-| startsAt, endsAt | date each, startsAt < endsAt and endsAt > creation time |
-| priceMinor | int, positive and below current product price at creation |
-| allocation | int, positive, immutable original quantity |
+Server-side [validators and indexes](../backend/src/modules/flash-sales/flash-sale.model.ts) enforce the sale document shape and numeric, temporal and cancellation constraints. The service derives status using the [lifecycle rules](FLASH_SALES.md).
 
-`{productId:1,endsAt:1}` finds future-ending sales for archival and availability. `{endsAt:1,_id:1}` supports a stable ended-sale sweep. `{startsAt:1,_id:1}` orders sale lists. State is derived. No unique product constraint because separate allocations may overlap.
+| Fields | Representation |
+|---|---|
+| productId, inventoryId | Product and dedicated sale bucket IDs |
+| name, description | Trimmed name up to 120 characters and nullable description up to 1000 |
+| originalPriceMinor, priceMinor, currency | Positive int32 paise, discounted price below immutable product snapshot, INR |
+| allocation, returned | Positive int32 original quantity and cumulative nonnegative returns capped at allocation |
+| startsAt, endsAt | UTC dates, start after creation within 180 days, duration up to 30 days |
+| createdAt, updatedAt, createdBy, revision | Server dates, administrator ID and int32 version starting at zero |
+| activatedAt, finalizedAt | Nullable activation observation and completion of the latest available return |
+| cancelledAt, cancelledBy, cancelReason | Nullable group. Cancellation precedes start and fully restores allocation |
+| createKey, cancelKey, seedId | Private creation digest, nullable cancellation digest and optional development slot |
+
+| Index | Query or constraint |
+|---|---|
+| Unique createdBy + createKey | Creation replay |
+| Partial unique cancelledBy + cancelKey | Cancellation replay for string digests |
+| Partial unique seedId | One creation per named development slot across administrators |
+| productId + cancelledAt + endsAt + startsAt | Non-cancelled overlap and product dependency checks |
+| startsAt + _id | Stable public listing |
+| Partial startsAt + _id | Activation backlog with null activatedAt, cancelledAt and finalizedAt |
+| Partial endsAt + _id | Settlement backlog with null cancelledAt and finalizedAt |
+
+The shared product write handles interval exclusion. A unique product index would prohibit adjacent and historical sales. Partial indexes reduce work as settled history grows. Broad admin sorts can require an in-memory sort.
+
+**Migration.** Startup accepts the exact strict Phase 05 movement validator and extends it via `collMod` without rewriting documents. The database user needs that permission for this upgrade. Unexpected validators or conflicting indexes require operator review. Upgrade API writers together. The old server expects the original validator. Back up data before deployment. Never remove committed transfer history to permit a downgrade.
+
+Simplified sale configuration for the worked example follows. Audit, binding and lifecycle fields are omitted.
 
 ```json
 {"_id":"000000000000000000000004","createdAt":"2026-12-01T08:10:00Z","productId":"000000000000000000000003","startsAt":"2026-12-01T09:00:00Z","endsAt":"2026-12-01T09:05:00Z","priceMinor":9900,"allocation":10}
@@ -153,7 +174,7 @@ New product inserts create general inventory transactionally. Use [backfill](INV
 
 Unique `{productId:1,saleId:1}` gives one general bucket per product and one bucket per product-sale pair. Use both fields for the hot conditional write. Require a matching sale's product in the service. A partial unique `{saleId:1}` restricted to ObjectId values also prevents attaching a sale to a second product. Keep empty buckets for audit. Partial `{available:1,_id:1}` for `saleId:null` supports low and empty general stock. Bucket type is derived from saleId. The [validators](../backend/src/modules/inventory/inventory.model.ts) enforce strict fields, integer caps, general-bucket constraints and movement arithmetic. On a validator or index conflict, inspect definitions and existing data before a reviewed migration. Startup never rebuilds history.
 
-The next example illustrates a future allocation and hold. It omits revision and update time for readability.
+The next example illustrates an allocation and a future hold. It omits revision and update time for readability.
 
 ```json
 [
@@ -209,16 +230,17 @@ Every counter mutation inserts one immutable row per affected bucket in the same
 
 | Fields | Type and constraints |
 |---|---|
-| inventoryId, productId, saleId | id → inventory, id → products, id? → future sale |
+| inventoryId, productId, saleId | id → inventory, id → products, id? → flashSales |
 | revision | Positive int, unique within the bucket |
 | balanceBefore, balanceAfter | Each contains available, reserved and sold as nonnegative ints |
-| kind, units | ADJUST has signed nonzero units. Internal RESERVE, CONFIRM, CANCEL and EXPIRE use positive units |
-| adminId, reason, keyHash | Required for ADJUST, otherwise null. ADMIN id, 1–200 characters and 64 lowercase SHA-256 hex characters |
-| orderId | Null for ADJUST. Other operations require this reference and a sale id |
+| kind, units | ADJUST, ALLOCATE and RETURN have signed nonzero units. Internal RESERVE, CONFIRM, CANCEL and EXPIRE use positive units |
+| adminId, reason, keyHash | ADJUST requires ADMIN id, 1–200 characters and 64 lowercase SHA-256 hex characters. Allocation and cancellation transfers carry adminId only. System events have null actor |
+| orderId | Null for adjustments and transfers. Reservation events require this reference and a sale id |
+| transferId, transferSaleId, peerInventoryId | Present only on both transfer legs. Correlation ID, sale ID and opposite bucket ID |
 
 Use `{productId:1,createdAt:-1,_id:-1}` for newest-first history and unique `{inventoryId:1,revision:1}` for replay in causal order. A unique partial `{adminId:1,kind:1,keyHash:1}` on ADJUST binds successes indefinitely. A unique `{orderId:1,kind:1}` for ObjectId order references prevents duplicate holds or repeated actions. A second unique `{orderId:1}` restricted to terminal kinds prevents competing outcomes. No TTL. Indexes add write cost. Additional cross-product sort and filter indexes await measurements.
 
-See the [stock decision table](BUSINESS_RULES.md). Phase 06 must add ALLOCATE and RETURN, pair debit and credit by transfer reference, and extend validators and reconstruction. Below is the future logical sequence, simplified to one line per action. It omits revision, bucket id, balances and key digest and cannot be inserted as current documents.
+See the [stock decision table](BUSINESS_RULES.md). Each transfer has one negative source and one positive destination. Partial unique transferId + inventoryId prevents duplicate legs per bucket and supports paired audit scans. Partial unique transferSaleId + kind + inventoryId for ALLOCATE prevents repeated allocation. The simplified illustration below shows only the positive allocation leg. It omits revision, bucket references, balances and key digest.
 
 ```json
 [
@@ -230,7 +252,7 @@ See the [stock decision table](BUSINESS_RULES.md). Phase 06 must add ALLOCATE an
 
 ## Conservation and retention
 
-In the planned transfer model, for each sale, `allocation = available + reserved + sold + sum(RETURN.units)`. For each product, `general.available + sum(sale.available + sale.reserved + sale.sold) = sum(ADJUST.units)`. In the example, 12 supplied equals 2 general plus 9 available and 1 reserved. After the sale ends, returning 9 leaves 11 general and 1 reserved. Expiring that order and returning the last unit brings general back to 12. Confirmation instead leaves 11 general and 1 sold.
+For each sale, `allocation = available + reserved + sold + returned`. Count only the positive general RETURN legs for that sale in returned. For each product, `general.available + sum(sale.available + sale.reserved + sale.sold) = sum(ADJUST.units)`. In the example, 12 supplied equals 2 general plus 9 available and 1 reserved. After the sale ends, returning 9 leaves 11 general and 1 reserved. Expiring that order and returning the last unit brings general back to 12. Confirmation instead leaves 11 general and 1 sold.
 
 Check these equations in a single consistent snapshot. Reject an adjustment that would make total product supply exceed int32 capacity, leaving room for all returns. Serialize adjustments and transfers on the general bucket. Reconcile movements against counters and orders before any manual correction.
 

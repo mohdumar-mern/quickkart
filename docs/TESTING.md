@@ -1,6 +1,6 @@
 # Testing and evidence plan
 
-**Status** — Foundation, authentication, catalog and Phase 05 general inventory checks have run locally. Sale, order, worker and k6 scenarios remain planned. No throughput or latency result is claimed.
+**Status** — Foundation, authentication, catalog, inventory and Phase 06 flash sale checks have run locally. Order, worker and k6 scenarios remain planned. No throughput or latency result is claimed.
 
 ## Foundation checks
 
@@ -35,7 +35,7 @@ Use the same commands for [unit](../backend/tests/unit/products.test.ts) and [in
 | FR-002, BR-010, BR-024 | Missing, invalid, expired and revoked grants, disabled admins, customer denial and live admin access |
 | Development seed | Refuse production and non-admin identity. Run twice and preserve a pre-existing product |
 
-Follow the [Postman sequence](PRODUCTS.md#manual-verification) for HTTP smoke tests. A local Newman run against a disposable fixture completed 66 requests and 218 assertions including the [inventory workflow](INVENTORY.md#postman-workflow). To inspect plans on a seeded test database use mongosh after selecting that database.
+Follow the [Postman sequence](PRODUCTS.md#manual-verification) for HTTP smoke tests. A local Newman run against a disposable fixture completed 94 requests and 304 assertions including the [inventory workflow](INVENTORY.md#postman-workflow) and [sale workflow](FLASH_SALES.md#postman-workflow). To inspect plans on a seeded test database use mongosh after selecting that database.
 
 ```javascript
 db.products.getIndexes()
@@ -43,7 +43,7 @@ db.products.find({status:"ACTIVE"}).sort({nameKey:1,_id:1}).limit(21).explain("e
 db.products.find({status:"ACTIVE",searchKeys:/^iph/}).sort({nameKey:1,_id:1}).limit(21).explain("executionStats")
 ```
 
-With 30 demo products the default sort examined 21 keys and 21 documents for 21 rows. The search examined two keys and one document for one row. These observations verify plan selection on a small fixture. They provide no throughput estimate. Sale-dependent archival and availability scenarios below require future modules.
+With 30 demo products the default sort examined 21 keys and 21 documents for 21 rows. The search examined two keys and one document for one row. These observations verify plan selection on a small fixture. They provide no throughput estimate. Sale availability and archival checks now run against the replica set.
 
 ## Inventory checks
 
@@ -61,6 +61,24 @@ Additional checks cover product rollback, an explicit caller abort, lost acknowl
 
 On a fresh 30-product fixture the first seed inserted 24 events and skipped six empty products. Rerunning skipped all 30. Reconciliation found 960 units and no discrepancies. With `explain("executionStats")`, general detail, one-product history, receipt lookup and revision scan each examined one key and one document for one result. LOW sorted by available and ID examined six keys and six documents for six matches. These checks establish local behavior only.
 
+## Flash sale checks
+
+Run `npm.cmd test -- flash-sales` from backend. The [integration suite](../backend/tests/integration/flash-sales.test.ts) uses real sessions, indexes, authenticated requests and a controlled clock. No time-based sleeps are required. Each generated database name is checked before cleanup. The API test instance does not run the periodic scanner, so tests control each transition. The following local outcomes were verified.
+
+| Scenario | Observed result |
+|---|---|
+| A · 20 overlapping creates | 1 created, 19 overlap conflicts, general 90, sale 10 |
+| B · 50 identical creates | 1 allocation, 49 replays, general 70, sale 30 |
+| C · 20 settlements | 1 return of 18, general 88, available 0, reserved 5, sold 7 |
+| D · 20 identical cancellations | 1 return of 25, 19 replays, general 100 |
+| E · 2 adjacent allocations of 70 | 1 creation, 1 shortage, general 30 |
+| F · unique test index rejects the second movement | All writes rolled back, general 100, same-key retry succeeded with 70 remaining |
+| G · exact start | Activation won, cancellation rejected, no return. A separate prior cancellation survived activation processing |
+
+The seed preview found three regular slots. First execution created three and the repeat skipped all three. One short sale brought the isolated fixture to four transfers and 32 movements, with 960 stored and adjusted units. A separate startup recovery check with Redis disconnected observed one activation and one settlement with all 100 units accounted for. The complete Postman workflow finished with 975 units and no discrepancies.
+
+On that four-sale fixture, execution statistics for overlap, upcoming, due activation and settlement respectively showed keys/documents/results of 2/1/1, 4/4/4, 2/2/1 and 2/2/2. The optimizer chose the general startsAt index for activation at this size. These are plan checks on local data.
+
 ## Test environments
 
 - Use Jest for deterministic service logic. Inject a clock, token issuer and queue adapter. Advance time explicitly, including one millisecond either side of each boundary.
@@ -72,7 +90,7 @@ On a fresh 30-product fixture the first seed inserted 24 events and skipped six 
 
 | Suite | Scenario | Required observations |
 |---|---|---|
-| Unit, BR-006–009 | Sale window start −1 ms, start, end −1 ms and end. Edit product after allocation. | Correct three states, immutable discounted price, no floating-point or invalid amount accepted |
+| Unit, BR-006–009 | Sale window start −1 ms, start, end −1 ms and end. Edit product after allocation. | Correct time states and cancellation precedence, immutable discounted price, no floating-point or invalid amount accepted |
 | Unit, BR-013–017 | Enumerate every source and target pair and every command in the [decision table](BUSINESS_RULES.md) | Correct status, HTTP outcome, delta and no-op behavior |
 | Authentication, BR-024 | Register, normalized duplicate, login failure, refresh twice, stale token, logout, expired session still present | No plaintext storage or secret in responses or logs. One rotation wins, replay revokes session. Logout invalidates access. |
 | Authorization, BR-010 | Self-assigned role, wrong audience, missing bearer token, foreign order, disallowed origin, customer admin request, admin purchase | 400, 401, 401, 404, 403, 403, 403 respectively. No writes |

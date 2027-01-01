@@ -7,7 +7,7 @@ These rules define the proposed MVP. The [service design](LLD.md) implements the
 | ID | Rule |
 |---|---|
 | BR-001 | From Phase 05, initialize one general bucket at zero for each product, including a backfill for Phase 04 products. Its available units are unallocated. Only signed, nonzero admin adjustments with a reason change total supply. A removal may use only general available units. |
-| BR-002 | Creating a sale transfers its positive allocation from general available to a new sale bucket in one transaction. Multiple sales can share a product but never share units. There is no general-stock checkout. |
+| BR-002 | Creating a sale transfers its positive allocation from general available to a new sale bucket in one transaction. Sales for one product must have disjoint windows unless cancelled. Adjacent windows can reserve independent quantities. There is no general-stock checkout. |
 | BR-003 | Every bucket holds nonnegative integers `available`, `reserved` and `sold`. General reserved and sold are always zero. For each product, sum of all three counters across all buckets equals cumulative signed adjustments. Never add the original allocation to this sum. |
 | BR-004 | One pending order accounts for one reserved unit. One confirmed order accounts for one sold unit. Cancelled and expired orders account for neither. Each change to stock and its append-only movement commit together. |
 | BR-005 | After a sale ends, a sweep transfers any available balance back to general stock. Late releases first replenish the original sale bucket. Subsequent sweeps collect them. Until collected, these units are unavailable for reallocation. |
@@ -31,8 +31,8 @@ For a positive quantity `n`, deltas are relative to committed stock. A dash mean
 
 | ID | Rule |
 |---|---|
-| BR-008 | A sale covers one unarchived product. Require `startsAt < endsAt` and a future end at creation. Schedule, price, product and allocation are immutable. Reject archival while any sale for the product has a future end. Archival hides the product from public catalog reads and preserves orders and inventory history. |
-| BR-009 | Derive state on each read and new reservation. Before start is `SCHEDULED`, start inclusive through end exclusive is `ACTIVE`, and at or after end is `ENDED`. Selling out leaves state unchanged. |
+| BR-008 | A sale covers one unarchived product. Require `now < startsAt < endsAt`, start within 180 days and duration at most 30 days. Freeze configuration and original list price. Block archival and price changes while a non-cancelled sale has a future end. Block archival until initial settlement. Archival hides the product from public catalog reads and preserves orders and inventory history. |
+| BR-009 | Explicit CANCELLED takes precedence. Otherwise derive state on each read and new reservation. Before start is `SCHEDULED`, start inclusive through end exclusive is `ACTIVE`, and at or after end is `ENDED`. Selling out leaves state unchanged. |
 | BR-010 | Only an authenticated CUSTOMER may reserve, confirm or cancel for themselves. An ADMIN manages catalog, adjustments and sales and may monitor all orders. A customer cannot assign roles, supply a price or select another customer. |
 | BR-011 | Quantity is exactly one. Per customer and sale, at most one order may be in the combined set `PENDING_PAYMENT` and `CONFIRMED`. Confirmation consumes the entitlement permanently. Separate sales have separate limits. |
 | BR-012 | A cancelled or expired order permits another attempt with a fresh key during the same active sale if stock remains. If a prior pending order is already due, expire it in its own transaction before attempting the new reservation. Recheck eligibility after cleanup. |
@@ -52,7 +52,11 @@ stateDiagram-v2
     ARCHIVED --> ACTIVE : restore
 ```
 
-BR-008's sale check applies once sales exist. Archive preserves balances and history. New adjustments require ACTIVE. An adjustment writes the product revision in the stock transaction so it must serialize with archival. Archival will preserve outstanding holds under BR-013.
+BR-027 permits cancellation only before start. Return all available stock and record the administrator and reason in the same transaction. Each create or cancellation key binds a success indefinitely per administrator and operation. A changed payload conflicts. A new key on an already cancelled sale conflicts. See [sale policy](FLASH_SALES.md).
+
+BR-028 requires both signed movement rows for each transfer. After end return only available units, including late releases on subsequent passes. A zero return needs no movement. Finalization records the completion of current returns and never terminates existing holds.
+
+BR-008 applies to product mutations. Archive preserves balances and history. New adjustments require ACTIVE. An adjustment writes the product revision in the stock transaction so it must serialize with archival. Archival will preserve outstanding holds under BR-013.
 
 ## Order lifecycle
 

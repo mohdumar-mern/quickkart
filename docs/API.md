@@ -1,6 +1,6 @@
 # QuickKart REST API
 
-**Phase 05** implements health, authentication, product and inventory endpoints. The remaining v1 operations are proposed. Paths in the operations table are relative to `/api/v1`. The embedded [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html) draft is intended for extraction once tooling is configured. Examples are illustrative.
+**Phase 06** implements health, authentication, products, inventory and flash sales. The remaining v1 operations are proposed. Paths in the operations table are relative to `/api/v1`. The embedded [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html) draft is intended for extraction once tooling is configured. Examples are illustrative.
 
 ## Operational endpoints
 
@@ -48,6 +48,12 @@ Each row specifies the successful response inside `data`. A dash indicates no re
 | GET /inventory | ADMIN | — | 200 Bucket list |
 | POST /inventory/adjustments | ADMIN | productId, units, reason | 201 Movement |
 | GET /inventory/movements | ADMIN | — | 200 Movement list |
+| GET /flash-sales | Public | — | 200 FlashSale list |
+| GET /flash-sales/{id} | Public | — | 200 FlashSale |
+| GET /admin/flash-sales | ADMIN | — | 200 AdminFlashSale list |
+| GET /admin/flash-sales/{id} | ADMIN | — | 200 AdminFlashSale |
+| POST /admin/flash-sales | ADMIN | CreateFlashSale | 201 SaleCreationReceipt |
+| POST /admin/flash-sales/{id}/cancel | ADMIN | reason | 200 CancellationReceipt |
 | GET /sales | Public | — | 200 Sale list |
 | GET /sales/{id} | Public | — | 200 Sale |
 | POST /sales | ADMIN | productId, startsAt, endsAt, priceMinor, allocation | 201 Sale |
@@ -68,12 +74,17 @@ Every list accepts `page` (default 1) and `limit` (default 20, maximum 100). App
 | Products | `q` or `search`, `category`, `brand`, `minPrice`, `maxPrice`, `sortBy`, `sortOrder`, admin only `status` | Normalized name ascending by default |
 | Inventory | `productId`, `search`, `status`, `stock`, `sortBy`, `sortOrder`, `saleId` on `/inventory` only | ID ascending |
 | Movements | `productId` unless in path, `saleId`, `type`, `from`, `to` | Newest first |
+| Flash sales | `status`, `productId`, `sortOrder`, admin also `from`, `to`, `sortBy` | Start ascending, ID tie-breaker |
 | Sales | `productId`, `state` | Start ascending |
 | Orders, both views | `saleId`, `status` | Newest first |
 
-See [products](PRODUCTS.md) for examples, normalization and concurrency. Public reads exclude archived products and all audit fields. Product pages stop at 1000. Use literal case-insensitive name prefix `q` or a full-field or word prefix `search`. Brand and category use case-insensitive equality. Price bounds are inclusive positive int32 paise with minimum ≤ maximum. Sort by `name`, `price` or `createdAt` with `asc` or `desc`. Admin status accepts ACTIVE, ARCHIVED or ALL (default). Reject unsupported keys, repeated values and nested input. Public product `available` reports positive general stock, false for zero and null before backfill. Phase 06 will distinguish active sale availability. Sale `available` is the raw bucket count, which may be positive outside the window. Historical sales remain readable. An order read reports committed status even if a due expiration is still awaiting processing. Use `expiresAt` for the countdown. Stats report all-time confirmed orders, units and gross paise.
+See [products](PRODUCTS.md) for examples, normalization and concurrency. Public reads exclude archived products and all audit fields. Product pages stop at 1000. Use literal case-insensitive name prefix `q` or a full-field or word prefix `search`. Brand and category use case-insensitive equality. Price bounds are inclusive positive int32 paise with minimum ≤ maximum. Sort by `name`, `price` or `createdAt` with `asc` or `desc`. Admin status accepts ACTIVE, ARCHIVED or ALL (default). Reject unsupported keys, repeated values and nested input. Public product `available` reports positive general stock, false for zero and null before backfill. Public flash sale `available` is true only during the active window with available units. Ended history stays public for visible products. Cancelled sales remain admin-only. The original /sales contract uses raw availability. An order read reports committed status even if a due expiration is still awaiting processing. Use `expiresAt` for the countdown. Stats report all-time confirmed orders, units and gross paise.
 
 ## Examples and retry contract
+
+All sale mutations require the same key format as stock adjustments. Use POST /admin/flash-sales with productId, name, optional description, salePriceMinor, allocatedQuantity, startsAt and endsAt. Use UTC with seconds and up to three fractional digits. The sale must start in the next 180 days and last at most 30 days. Cancellation requires a reason and a scheduled sale. Preserve the original key and payload on retry. Mutation receipts replay the first success even after expiry. See [flash sales](FLASH_SALES.md) for examples and the legacy contract.
+
+Flash sale pages stop at 1000. Public status accepts SCHEDULED, ACTIVE and ENDED. Admin also accepts CANCELLED, inclusive UTC start filters from and to, and sortBy startsAt, endsAt or createdAt. Use asc or desc. The original /sales list accepts state instead of status and always sorts ascending.
 
 Both stock adjustment routes require `Idempotency-Key` (16–128 ASCII letters, digits, underscores or hyphens). Send STOCK_IN or STOCK_OUT with a positive int32 quantity and a trimmed 1–200 character reason. The signed route uses positive or negative nonzero units. A retry by the same admin with the same product, signed units and trimmed reason returns the initial 201 movement with `Idempotency-Replayed: true`. Changed input conflicts. Keep the original key on timeout or 503. See [inventory](INVENTORY.md) for examples and retention.
 
@@ -124,16 +135,21 @@ Use stable codes for client decisions. Messages are safe display text. Never inc
 
 | HTTP | Code | Meaning |
 |---|---|---|
+| 400 | FLASH_SALE_INVALID_TIME_RANGE, FLASH_SALE_INVALID_PRICE, FLASH_SALE_INVALID_QUANTITY | Invalid schedule, discount or allocation |
 | 400 | INVALID_QUANTITY, INVALID_ADJUSTMENT, IDEMPOTENCY_KEY_REQUIRED | Invalid stock input or missing key |
 | 400 | VALIDATION_ERROR | Invalid JSON, header, query, body, quantity, price or window |
 | 401 | INVALID_CREDENTIALS, UNAUTHENTICATED, SESSION_REVOKED | Failed login, invalid or expired credentials, revoked session or detected reuse |
 | 403 | FORBIDDEN, ORIGIN_DENIED | Wrong role or disallowed origin |
+| 404 | FLASH_SALE_NOT_FOUND | Missing or hidden sale |
 | 404 | PRODUCT_NOT_FOUND, INVENTORY_NOT_FOUND | Missing product or general bucket |
 | 404 | NOT_FOUND | Missing resource, hidden product or another customer's order |
 | 409 | EMAIL_TAKEN, SKU_TAKEN, SLUG_TAKEN | Email, SKU or slug conflict |
 | 409 | PRODUCT_CONFLICT | Concurrent change or revision limit |
 | 409 | INSUFFICIENT_STOCK, INVENTORY_LIMIT_EXCEEDED, INVENTORY_CONFLICT | Overdraw, capacity or competing inventory operation |
-| 409 | PRODUCT_IN_USE, PRODUCT_ARCHIVED, STOCK_LIMIT | Future-ending sale blocks archive, archived product mutation, or impossible adjustment or allocation |
+| 409 | PRODUCT_IN_USE, PRODUCT_ARCHIVED | Scheduled or active promotion prevents a price change or archive, or product is archived |
+| 409 | FLASH_SALE_OVERLAP, FLASH_SALE_INSUFFICIENT_STOCK | Time conflict or insufficient general stock |
+| 409 | FLASH_SALE_CANNOT_CANCEL, FLASH_SALE_ALREADY_ENDED, FLASH_SALE_CANCELLED | Cancellation outside scheduled state or repeated with a different key |
+| 409 | FLASH_SALE_SETTLEMENT_PENDING, FLASH_SALE_NOT_ACTIVE | Archive awaits settlement or invalid transition |
 | 409 | SALE_NOT_ACTIVE, SOLD_OUT | Outside window or no available units |
 | 409 | RESERVATION_EXISTS, ALREADY_PURCHASED | Pending or confirmed entitlement |
 | 409 | IDEMPOTENCY_CONFLICT | Committed key with different valid body |
@@ -454,12 +470,83 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/MovementList' }
         default: { $ref: '#/components/responses/Failure' }
+  /flash-sales:
+    get:
+      operationId: listFlashSales
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/ProductPage' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/ProductId' }
+        - { $ref: '#/components/parameters/SortOrder' }
+        - { $ref: '#/components/parameters/VisibleSaleStatus' }
+      responses:
+        '200': { $ref: '#/components/responses/FlashSaleList' }
+        default: { $ref: '#/components/responses/Failure' }
+  /flash-sales/{id}:
+    get:
+      operationId: getFlashSale
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200': { $ref: '#/components/responses/FlashSaleResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /admin/flash-sales:
+    get:
+      operationId: listAdminFlashSales
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/ProductPage' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/ProductId' }
+        - { $ref: '#/components/parameters/SortOrder' }
+        - { $ref: '#/components/parameters/AdminSaleStatus' }
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+        - { $ref: '#/components/parameters/SaleSort' }
+      responses:
+        '200': { $ref: '#/components/responses/AdminFlashSaleList' }
+        default: { $ref: '#/components/responses/Failure' }
+    post:
+      operationId: createFlashSale
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/Key' }
+      requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/CreateFlashSale' }}}}
+      responses:
+        '201': { $ref: '#/components/responses/SaleCreated' }
+        default: { $ref: '#/components/responses/Failure' }
+  /admin/flash-sales/{id}:
+    get:
+      operationId: getAdminFlashSale
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200': { $ref: '#/components/responses/AdminFlashSaleResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /admin/flash-sales/{id}/cancel:
+    post:
+      operationId: cancelFlashSale
+      security: [{bearer: []}]
+      x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/Key' }
+      requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/CancelFlashSale' }}}}
+      responses:
+        '200': { $ref: '#/components/responses/SaleCancelled' }
+        default: { $ref: '#/components/responses/Failure' }
   /sales:
     get:
       operationId: listSales
       security: []
       parameters:
-        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/ProductPage' }
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/ProductId' }
         - { $ref: '#/components/parameters/State' }
@@ -470,6 +557,8 @@ paths:
       operationId: createSale
       security: [{bearer: []}]
       x-role: ADMIN
+      parameters:
+        - { $ref: '#/components/parameters/Key' }
       requestBody: {required: true, content: {application/json: {schema: { $ref: '#/components/schemas/NewSale' }}}}
       responses:
         '201': { $ref: '#/components/responses/SaleResult' }
@@ -585,6 +674,9 @@ components:
     To: {in: query, name: to, schema: {$ref: '#/components/schemas/Date'}}
     ProductId: {in: query, name: productId, schema: {$ref: '#/components/schemas/Id'}}
     SaleId: {in: query, name: saleId, schema: {$ref: '#/components/schemas/Id'}}
+    VisibleSaleStatus: {in: query, name: status, schema: {$ref: '#/components/schemas/State'}}
+    AdminSaleStatus: {in: query, name: status, schema: {$ref: '#/components/schemas/SaleStatus'}}
+    SaleSort: {in: query, name: sortBy, schema: {type: string, enum: [startsAt, endsAt, createdAt], default: startsAt}}
     State: {in: query, name: state, schema: {$ref: '#/components/schemas/State'}}
     Status: {in: query, name: status, schema: {$ref: '#/components/schemas/Status'}}
   responses:
@@ -706,6 +798,72 @@ components:
               requestId: {type: string}
               data: {type: array, items: { $ref: '#/components/schemas/Movement' }}
               meta: { $ref: '#/components/schemas/Meta' }
+    FlashSaleList:
+      description: Page of FlashSale
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId, meta]
+            properties:
+              requestId: {type: string}
+              data: {type: array, items: { $ref: '#/components/schemas/FlashSale' }}
+              meta: { $ref: '#/components/schemas/Meta' }
+    FlashSaleResult:
+      description: FlashSale
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId]
+            properties:
+              requestId: {type: string}
+              data: { $ref: '#/components/schemas/FlashSale' }
+    AdminFlashSaleList:
+      description: Page of AdminFlashSale
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId, meta]
+            properties:
+              requestId: {type: string}
+              data: {type: array, items: { $ref: '#/components/schemas/AdminFlashSale' }}
+              meta: { $ref: '#/components/schemas/Meta' }
+    AdminFlashSaleResult:
+      description: AdminFlashSale
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId]
+            properties:
+              requestId: {type: string}
+              data: { $ref: '#/components/schemas/AdminFlashSale' }
+    SaleCreated:
+      description: SaleCreationReceipt
+      headers:
+        Idempotency-Replayed: {schema: {type: boolean}}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId]
+            properties:
+              requestId: {type: string}
+              data: { $ref: '#/components/schemas/SaleCreationReceipt' }
+    SaleCancelled:
+      description: CancellationReceipt
+      headers:
+        Idempotency-Replayed: {schema: {type: boolean}}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, requestId]
+            properties:
+              requestId: {type: string}
+              data: { $ref: '#/components/schemas/CancellationReceipt' }
     SaleList:
       description: Page of Sale
       content:
@@ -954,7 +1112,7 @@ components:
         productId: { $ref: '#/components/schemas/Id' }
         units: { $ref: '#/components/schemas/Delta' }
         reason: { $ref: '#/components/schemas/Reason' }
-    MovementType: {type: string, enum: [STOCK_IN, STOCK_OUT, RESERVE, CONFIRM, CANCEL, EXPIRE]}
+    MovementType: {type: string, enum: [STOCK_IN, STOCK_OUT, ALLOCATE, RETURN, RESERVE, CONFIRM, CANCEL, EXPIRE]}
     Movement:
       type: object
       additionalProperties: false
@@ -966,23 +1124,145 @@ components:
         saleId: { $ref: '#/components/schemas/NullableId' }
         orderId: { $ref: '#/components/schemas/NullableId' }
         adminId: { $ref: '#/components/schemas/NullableId' }
-        kind: {type: string, enum: [ADJUST, RESERVE, CONFIRM, CANCEL, EXPIRE]}
+        kind: {type: string, enum: [ADJUST, ALLOCATE, RETURN, RESERVE, CONFIRM, CANCEL, EXPIRE]}
         units: { $ref: '#/components/schemas/Delta' }
         type: { $ref: '#/components/schemas/MovementType' }
         quantity: { $ref: '#/components/schemas/Positive' }
         reason: {anyOf: [{$ref: '#/components/schemas/Reason'}, {type: 'null'}]}
         revision: { $ref: '#/components/schemas/Positive' }
         balanceBefore: { $ref: '#/components/schemas/Balance' }
+        transferId: { $ref: '#/components/schemas/Id' }
+        transferSaleId: { $ref: '#/components/schemas/Id' }
+        peerInventoryId: { $ref: '#/components/schemas/Id' }
         balanceAfter: { $ref: '#/components/schemas/Balance' }
         createdAt: { $ref: '#/components/schemas/Date' }
+    SaleDate: {type: string, format: date-time, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,3})?Z$'}
+    SaleStatus: {type: string, enum: [SCHEDULED, ACTIVE, ENDED, CANCELLED]}
+    CreateFlashSale:
+      type: object
+      additionalProperties: false
+      required: [productId, name, salePriceMinor, startsAt, endsAt, allocatedQuantity]
+      properties:
+        productId: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/Name' }
+        description: {type: [string, 'null'], minLength: 1, maxLength: 1000}
+        salePriceMinor: { $ref: '#/components/schemas/Positive' }
+        startsAt: { $ref: '#/components/schemas/SaleDate' }
+        endsAt: { $ref: '#/components/schemas/SaleDate' }
+        allocatedQuantity: { $ref: '#/components/schemas/Positive' }
+    CancelFlashSale:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { $ref: '#/components/schemas/Reason' }
+    FlashSale:
+      type: object
+      additionalProperties: false
+      required: [id, productId, name, description, salePriceMinor, startsAt, endsAt, originalPriceMinor, currency, productName, images, discountPercent, serverTime, status, available]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        productId: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/Name' }
+        description: {type: [string, 'null'], minLength: 1, maxLength: 1000}
+        salePriceMinor: { $ref: '#/components/schemas/Positive' }
+        startsAt: { $ref: '#/components/schemas/SaleDate' }
+        endsAt: { $ref: '#/components/schemas/SaleDate' }
+        originalPriceMinor: { $ref: '#/components/schemas/Positive' }
+        currency: {const: INR}
+        productName: { $ref: '#/components/schemas/Name' }
+        images: { $ref: '#/components/schemas/ProductImages' }
+        discountPercent: {type: integer, minimum: 0, maximum: 99}
+        serverTime: { $ref: '#/components/schemas/Date' }
+        status: { $ref: '#/components/schemas/State' }
+        available: {type: boolean}
+    AdminFlashSale:
+      type: object
+      additionalProperties: false
+      required: [id, productId, name, description, salePriceMinor, startsAt, endsAt, originalPriceMinor, currency, productName, images, discountPercent, serverTime, inventoryId, allocatedQuantity, available, returned, createdBy, createdAt, status, sold, reserved, updatedAt, activatedAt, finalizedAt, cancelledBy, cancelledAt, reason, settlement]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        productId: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/Name' }
+        description: {type: [string, 'null'], minLength: 1, maxLength: 1000}
+        salePriceMinor: { $ref: '#/components/schemas/Positive' }
+        startsAt: { $ref: '#/components/schemas/SaleDate' }
+        endsAt: { $ref: '#/components/schemas/SaleDate' }
+        originalPriceMinor: { $ref: '#/components/schemas/Positive' }
+        currency: {const: INR}
+        productName: { $ref: '#/components/schemas/Name' }
+        images: { $ref: '#/components/schemas/ProductImages' }
+        discountPercent: {type: integer, minimum: 0, maximum: 99}
+        serverTime: { $ref: '#/components/schemas/Date' }
+        inventoryId: { $ref: '#/components/schemas/Id' }
+        allocatedQuantity: { $ref: '#/components/schemas/Positive' }
+        available: { $ref: '#/components/schemas/Stock' }
+        returned: { $ref: '#/components/schemas/Stock' }
+        createdBy: { $ref: '#/components/schemas/Id' }
+        createdAt: { $ref: '#/components/schemas/Date' }
+        status: { $ref: '#/components/schemas/SaleStatus' }
+        sold: { $ref: '#/components/schemas/Stock' }
+        reserved: { $ref: '#/components/schemas/Stock' }
+        updatedAt: { $ref: '#/components/schemas/Date' }
+        activatedAt: { $ref: '#/components/schemas/NullableDate' }
+        finalizedAt: { $ref: '#/components/schemas/NullableDate' }
+        cancelledBy: { $ref: '#/components/schemas/NullableId' }
+        cancelledAt: { $ref: '#/components/schemas/NullableDate' }
+        reason: {anyOf: [{$ref: '#/components/schemas/Reason'}, {type: 'null'}]}
+        settlement: {type: string, enum: [OPEN, PENDING, SETTLED]}
+    SaleCreationReceipt:
+      type: object
+      additionalProperties: false
+      required: [id, productId, name, description, salePriceMinor, startsAt, endsAt, originalPriceMinor, currency, inventoryId, allocatedQuantity, available, returned, createdBy, createdAt, status]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        productId: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/Name' }
+        description: {type: [string, 'null'], minLength: 1, maxLength: 1000}
+        salePriceMinor: { $ref: '#/components/schemas/Positive' }
+        startsAt: { $ref: '#/components/schemas/SaleDate' }
+        endsAt: { $ref: '#/components/schemas/SaleDate' }
+        originalPriceMinor: { $ref: '#/components/schemas/Positive' }
+        currency: {const: INR}
+        inventoryId: { $ref: '#/components/schemas/Id' }
+        allocatedQuantity: { $ref: '#/components/schemas/Positive' }
+        available: { $ref: '#/components/schemas/Stock' }
+        returned: { $ref: '#/components/schemas/Stock' }
+        createdBy: { $ref: '#/components/schemas/Id' }
+        createdAt: { $ref: '#/components/schemas/Date' }
+        status: {const: SCHEDULED}
+    CancellationReceipt:
+      type: object
+      additionalProperties: false
+      required: [id, productId, name, description, salePriceMinor, startsAt, endsAt, originalPriceMinor, currency, inventoryId, allocatedQuantity, available, returned, createdBy, createdAt, status, cancelledAt, cancelledBy, reason]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        productId: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/Name' }
+        description: {type: [string, 'null'], minLength: 1, maxLength: 1000}
+        salePriceMinor: { $ref: '#/components/schemas/Positive' }
+        startsAt: { $ref: '#/components/schemas/SaleDate' }
+        endsAt: { $ref: '#/components/schemas/SaleDate' }
+        originalPriceMinor: { $ref: '#/components/schemas/Positive' }
+        currency: {const: INR}
+        inventoryId: { $ref: '#/components/schemas/Id' }
+        allocatedQuantity: { $ref: '#/components/schemas/Positive' }
+        available: { $ref: '#/components/schemas/Stock' }
+        returned: { $ref: '#/components/schemas/Stock' }
+        createdBy: { $ref: '#/components/schemas/Id' }
+        createdAt: { $ref: '#/components/schemas/Date' }
+        status: {const: CANCELLED}
+        cancelledAt: { $ref: '#/components/schemas/Date' }
+        cancelledBy: { $ref: '#/components/schemas/Id' }
+        reason: { $ref: '#/components/schemas/Reason' }
     NewSale:
       type: object
       additionalProperties: false
       required: [productId, startsAt, endsAt, priceMinor, allocation]
       properties:
         productId: { $ref: '#/components/schemas/Id' }
-        startsAt: { $ref: '#/components/schemas/Date' }
-        endsAt: { $ref: '#/components/schemas/Date' }
+        startsAt: { $ref: '#/components/schemas/SaleDate' }
+        endsAt: { $ref: '#/components/schemas/SaleDate' }
         priceMinor: { $ref: '#/components/schemas/Positive' }
         allocation: { $ref: '#/components/schemas/Positive' }
     Sale:

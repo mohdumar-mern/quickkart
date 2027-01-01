@@ -1,4 +1,5 @@
 import { mongo, type Connection, type ClientSession, type Types } from 'mongoose';
+import { auditSales, hasSale } from '../flash-sales/flash-sale.policy';
 import { catalogIds, catalogEntry } from '../products/product.inventory';
 import { inventoryStore, maxStock, type Balance } from './inventory.model';
 import { delta } from './inventory.service';
@@ -24,6 +25,10 @@ async function inspect(db: Connection, session: ClientSession) {
   const options = { session, batchSize: 100 };
   const details: Issue[] = [];
   const counts: Record<string, number> = {};
+  let saleCount = 0,
+    pendingSettlement = 0,
+    transfers = 0;
+  const now = new Date();
   let products = 0,
     inventory = 0,
     events = 0,
@@ -64,6 +69,8 @@ async function inspect(db: Connection, session: ClientSession) {
       finishProduct();
       current = productId;
     }
+    if (bucket.saleId && !(await hasSale(db, session, bucket.saleId, bucket.productId)))
+      issue('ORPHAN_SALE_BUCKET');
     if (!(await catalogEntry(db, bucket.productId, session))) issue('ORPHAN_BUCKET');
     if (
       ![bucket.available, bucket.reserved, bucket.sold, total(bucket)].every(valid) ||
@@ -73,6 +80,8 @@ async function inspect(db: Connection, session: ClientSession) {
     if (Number.isSafeInteger(total(bucket))) supply += BigInt(total(bucket));
     let balance: Balance = { available: 0, reserved: 0, sold: 0 };
     let revision = 0;
+    let allocated = 0,
+      returned = 0;
     for await (const event of movements
       .find({ inventoryId: bucket._id }, options)
       .sort({ revision: 1 })) {
@@ -100,6 +109,19 @@ async function inspect(db: Connection, session: ClientSession) {
         ledger += BigInt(event.units);
         if (!event.keyHash || !event.adminId || event.saleId || event.orderId || !event.reason)
           issue('INVALID_ADJUSTMENT', revision);
+      } else if (event.kind === 'ALLOCATE' || event.kind === 'RETURN') {
+        if (
+          !event.transferId ||
+          !event.transferSaleId ||
+          !event.peerInventoryId ||
+          (bucket.saleId && !bucket.saleId.equals(event.transferSaleId)) ||
+          (event.kind === 'ALLOCATE') !== (bucket.saleId ? event.units > 0 : event.units < 0)
+        )
+          issue('INVALID_TRANSFER', revision);
+        if (bucket.saleId) {
+          if (event.kind === 'ALLOCATE') allocated += event.units;
+          else returned -= event.units;
+        }
       } else if (!event.orderId || !event.saleId || event.units < 1)
         issue('INVALID_RESERVATION', revision);
       balance = {
@@ -114,10 +136,82 @@ async function inspect(db: Connection, session: ClientSession) {
       )
         issue('WRONG_AFTER', revision);
     }
+    if (bucket.saleId && allocated !== returned + total(bucket)) issue('SALE_TOTAL');
     if (bucket.revision !== revision) issue('REVISION_MISMATCH', revision);
     if (!matches(balance, bucket)) issue('BALANCE_MISMATCH');
   }
   finishProduct();
+
+  for await (const s of auditSales(db, session)) {
+    saleCount++;
+    const issue = (code: string) =>
+      report({
+        code,
+        productId: s.productId.toHexString(),
+        inventoryId: s.inventoryId.toHexString(),
+      });
+    const bucket = await buckets.findOne(
+      { _id: s.inventoryId, productId: s.productId, saleId: s._id },
+      { session },
+    );
+    if (!bucket) {
+      issue('MISSING_SALE_BUCKET');
+      continue;
+    }
+    const allocation = await movements.findOne(
+      { inventoryId: s.inventoryId, kind: 'ALLOCATE' },
+      { session },
+    );
+    if (
+      !allocation ||
+      allocation.units !== s.allocation ||
+      !allocation.adminId?.equals(s.createdBy) ||
+      allocation.revision !== 1
+    )
+      issue('SALE_ALLOCATION');
+    if (s.allocation !== total(bucket) + s.returned) issue('SALE_ACCOUNTING');
+    if (s.cancelledAt && (total(bucket) !== 0 || s.returned !== s.allocation || !s.finalizedAt))
+      issue('CANCELLED_BALANCE');
+    if (s.finalizedAt && bucket.available !== 0) issue('SETTLED_BALANCE');
+    if (!s.finalizedAt && !s.cancelledAt && s.endsAt <= now) pendingSettlement++;
+  }
+
+  // Only keep the current pair in memory. A transfer never participates in
+  // order-reference grouping or in external ADJUST supply.
+  let previousTransfer: Types.ObjectId | undefined;
+  let first: import('./inventory.model').Movement | undefined;
+  const badPair = (row: import('./inventory.model').Movement) =>
+    report({
+      code: 'TRANSFER_PAIR',
+      inventoryId: row.inventoryId.toHexString(),
+      revision: row.revision,
+    });
+  for await (const row of movements
+    .find({ transferId: { $type: 'objectId' } }, options)
+    .sort({ transferId: 1, inventoryId: 1 })) {
+    if (!first?.transferId?.equals(row.transferId)) {
+      if (previousTransfer?.equals(row.transferId)) badPair(row);
+      if (first) badPair(first);
+      first = row;
+      continue;
+    }
+    if (
+      first.kind !== row.kind ||
+      first.units !== -row.units ||
+      !first.productId.equals(row.productId) ||
+      !first.transferSaleId?.equals(row.transferSaleId) ||
+      !first.peerInventoryId?.equals(row.inventoryId) ||
+      !row.peerInventoryId?.equals(first.inventoryId) ||
+      Boolean(first.saleId) === Boolean(row.saleId) ||
+      String(first.adminId) !== String(row.adminId) ||
+      +first.createdAt !== +row.createdAt
+    )
+      badPair(first);
+    previousTransfer = row.transferId;
+    transfers++;
+    first = undefined;
+  }
+  if (first) badPair(first);
 
   const orphans = movements.aggregate<{ inventoryId: Types.ObjectId; productId: Types.ObjectId }>(
     [
@@ -144,6 +238,7 @@ async function inspect(db: Connection, session: ClientSession) {
   // Check historical imports as well as normal collections with unique indexes.
   const duplicates = movements.aggregate<{ inventoryId: Types.ObjectId }>(
     [
+      { $match: { kind: { $nin: ['ALLOCATE', 'RETURN'] } } },
       {
         $group: {
           _id: {
@@ -166,6 +261,9 @@ async function inspect(db: Connection, session: ClientSession) {
     report({ code: 'DUPLICATE_REFERENCE', inventoryId: row.inventoryId.toHexString() });
   return {
     products,
+    saleCount,
+    pendingSettlement,
+    transfers,
     inventory,
     events,
     stored: stored.toString(),

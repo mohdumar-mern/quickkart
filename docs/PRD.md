@@ -35,11 +35,11 @@ All rows describe the planned essential scope. Detailed edge cases are defined b
 |---|---|---|
 | FR-001 | Register, sign in, rotate refresh credentials and sign out | Registration always creates a customer. Verified refresh reuse or logout invalidates the session. |
 | FR-002 | Enforce role and order ownership | Customers cannot make admin writes or read another customer's order. Admin accounts cannot place orders. |
-| FR-003 | Create, edit, archive and restore products | Reject duplicate SKUs across states. Require active admins, keep audit fields and prevent stale edits. Future sales integration must block archive during scheduled or active sales and preserve past orders. |
+| FR-003 | Create, edit, archive and restore products | Reject duplicate SKUs across states. Require active admins, keep audit fields and prevent stale edits. Block archival and price changes during scheduled or active sales. Block archival until initial settlement. Preserve historical prices. |
 | FR-004 | Browse detail and paginated products, search and filter | Name and keyword prefixes, category, brand and inclusive price filters apply before stable pagination. Archived products are hidden from public reads. Public availability reflects positive general stock, false at zero and null before backfill. Sale-based filtering is planned. |
 | FR-005 | Adjust and inspect inventory | Initialize one general bucket per product. Commit each adjustment once with admin, balances, timestamp and reason. Overdraw fails without a movement. Replay the original result, filter history and reconcile from a snapshot. |
-| FR-006 | Schedule a discounted sale with a fixed allocation | Creating a sale atomically transfers available stock. Overlapping allocations cannot exceed supply. |
-| FR-007 | Display and enforce sale state | Start is inclusive, end is exclusive. An empty active sale rejects purchases as sold out. |
+| FR-006 | Schedule a discounted sale with a fixed allocation | An ADMIN schedules a future sale and atomically transfers available stock once. Reject overlapping non-cancelled windows on one product. Allow adjacent windows. Only scheduled sales permit cancellation. |
+| FR-007 | Display and enforce sale state | Start is inclusive, end is exclusive. Hide cancelled and archived offers. Return available units after end while preserving holds and sales. A sold-out active sale stays ACTIVE. See [Phase 06](FLASH_SALES.md). |
 | FR-008 | Create a single-unit reservation | An eligible customer obtains one pending order at the frozen price for 600 seconds. Concurrent attempts cannot consume a second unit. |
 | FR-009 | Resolve duplicate submissions | Same key and valid body replay the initial success. A changed valid body conflicts. |
 | FR-010 | Confirm simulated payment | A valid pending order confirms once, including after sale end. Late confirmation cannot sell the unit. |

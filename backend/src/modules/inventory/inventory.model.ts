@@ -25,7 +25,10 @@ export interface Movement {
   saleId: Types.ObjectId | null;
   orderId: Types.ObjectId | null;
   adminId: Types.ObjectId | null;
-  kind: 'ADJUST' | ReservationKind;
+  kind: 'ADJUST' | ReservationKind | 'ALLOCATE' | 'RETURN';
+  transferId?: Types.ObjectId;
+  peerInventoryId?: Types.ObjectId;
+  transferSaleId?: Types.ObjectId;
   units: number;
   reason: string | null;
   keyHash: string | null;
@@ -64,7 +67,7 @@ const bucketValidator = {
 };
 
 const balance = shape(counts);
-const movementValidator = {
+const originalMovementValidator = {
   $jsonSchema: shape({
     _id: id,
     inventoryId: id,
@@ -149,6 +152,66 @@ const movementValidator = {
   },
 };
 
+// Keep the original validator intact for existing ledgers and recognize only that
+// exact predecessor when upgrading the collection without rewriting its records.
+const movementValidator = {
+  $or: [
+    originalMovementValidator,
+    {
+      $jsonSchema: shape({
+        ...originalMovementValidator.$jsonSchema.properties,
+        kind: { enum: ['ALLOCATE', 'RETURN'] },
+        transferId: id,
+        peerInventoryId: id,
+        transferSaleId: id,
+      }),
+      keyHash: null,
+      reason: null,
+      orderId: null,
+      $expr: {
+        $and: [
+          { $ne: ['$inventoryId', '$peerInventoryId'] },
+          { $eq: ['$balanceBefore.sold', '$balanceAfter.sold'] },
+          { $eq: ['$balanceBefore.reserved', '$balanceAfter.reserved'] },
+          { $eq: [{ $add: ['$balanceBefore.available', '$units'] }, '$balanceAfter.available'] },
+          {
+            $or: [
+              {
+                $and: [
+                  { $eq: ['$saleId', null] },
+                  { $eq: ['$balanceBefore.reserved', 0] },
+                  { $eq: ['$balanceBefore.sold', 0] },
+                ],
+              },
+              { $eq: ['$saleId', '$transferSaleId'] },
+            ],
+          },
+          {
+            $cond: [
+              { $eq: ['$kind', 'ALLOCATE'] },
+              {
+                $and: [
+                  { $ne: ['$adminId', null] },
+                  {
+                    $cond: [
+                      { $eq: ['$saleId', null] },
+                      { $lt: ['$units', 0] },
+                      { $gt: ['$units', 0] },
+                    ],
+                  },
+                ],
+              },
+              {
+                $cond: [{ $eq: ['$saleId', null] }, { $gt: ['$units', 0] }, { $lt: ['$units', 0] }],
+              },
+            ],
+          },
+        ],
+      },
+    },
+  ],
+};
+
 // Use the connection's typed native collections for guarded writes and streaming reads.
 // Opening handles has no side effects, including for dry runs and reconciliation.
 export function inventoryStore(db: Connection) {
@@ -171,7 +234,16 @@ export async function initializeInventory(db: Connection): Promise<void> {
     } catch (error) {
       if (!(error instanceof mongo.MongoServerError && error.code === 48)) throw error;
     }
-    const options = await collection.options();
+    let options = await collection.options();
+    if (
+      collection.collectionName === movements.collectionName &&
+      isDeepStrictEqual(options.validator, originalMovementValidator) &&
+      options.validationAction !== 'warn' &&
+      (!options.validationLevel || options.validationLevel === 'strict')
+    ) {
+      await database.command({ collMod: movements.collectionName, validator: movementValidator });
+      options = await collection.options();
+    }
     if (
       !isDeepStrictEqual(options.validator, validator) ||
       options.validationAction === 'warn' ||
@@ -191,6 +263,16 @@ export async function initializeInventory(db: Connection): Promise<void> {
   ]);
   await movements.createIndexes([
     { key: { inventoryId: 1, revision: 1 }, unique: true },
+    {
+      key: { transferId: 1, inventoryId: 1 },
+      unique: true,
+      partialFilterExpression: { transferId: { $type: 'objectId' } },
+    },
+    {
+      key: { transferSaleId: 1, kind: 1, inventoryId: 1 },
+      unique: true,
+      partialFilterExpression: { kind: 'ALLOCATE' },
+    },
     { key: { productId: 1, createdAt: -1, _id: -1 } },
     {
       key: { adminId: 1, kind: 1, keyHash: 1 },

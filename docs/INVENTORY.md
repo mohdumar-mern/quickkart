@@ -1,4 +1,4 @@
-# Inventory management · Phase 05
+# Inventory management · Phases 05–06
 
 MongoDB owns stock and the audit trail. The [inventory module](../backend/src/modules/inventory) shares the API's Mongoose connection and uses typed driver collections for conditional updates, sessions, aggregation and cursor reads. Redis only participates in existing authentication rate limits. See [database definitions](DATABASE.md#inventory), [business rules](BUSINESS_RULES.md) and [OpenAPI](API.md).
 
@@ -213,4 +213,8 @@ stateDiagram-v2
 
 `applyReservation(db, session, kind, input)` requires a caller-owned active transaction, positive quantity and product, sale and order IDs. A reserve debits available and credits reserved. Release and confirmation require one open RESERVE for the same order, sale, product, bucket and quantity. Only one terminal movement may consume it. An aggregate reserved count alone proves no ownership.
 
-Phase 06 must implement matched transfer entries, extend validation and reconciliation and distinguish active-sale availability from general stock. Phase 07 must supply authoritative order identity, one-unit policy, ownership, window, deadline and guarded order transition in the same transaction. These primitives have no HTTP routes. There is no checkout, scheduler, worker or sale allocation here. See [verification results](TESTING.md#inventory-checks).
+[Flash sales](FLASH_SALES.md) use paired ALLOCATE and RETURN movements. Each leg has a transferId, peerInventoryId and transferSaleId. The bucket's own saleId stays null on the general side. Signed units are negative at source and positive at destination. The administrator owns allocation and cancellation. Automatic returns use a null adminId. Both types can filter movement history.
+
+Reconciliation walks transfer pairs in ID order, verifies opposite deltas and matching references, and checks every allocation against available, reserved, sold and cumulative returns. Only ADJUST changes external supply. A pending settlement is reported separately from corruption. A late release clears finalizedAt in the same transaction and the next pass returns available units.
+
+Phase 07 must supply authoritative order identity, one-unit policy, ownership, window, deadline and guarded order transition in the same transaction. These primitives have no HTTP routes. Checkout and order workers remain planned. See [verification results](TESTING.md#inventory-checks).

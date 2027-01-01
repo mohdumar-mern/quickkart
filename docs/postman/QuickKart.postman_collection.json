@@ -3568,6 +3568,1624 @@
           ]
         }
       ]
+    },
+    {
+      "name": "08 — Flash Sale Management",
+      "item": [
+        {
+          "name": "Flash sale admin login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{authBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.unset('adminAccessToken');",
+                  "pm.variables.set('authBody', JSON.stringify({email:pm.environment.get('adminEmail'),password:pm.environment.get('adminPassword')}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const profile = payload.user;",
+                  "pm.test('Safe admin profile', () => {",
+                  "  pm.expect(profile.email).to.equal(pm.environment.get('adminEmail').trim().toLowerCase());",
+                  "  pm.expect(profile.role).to.equal('ADMIN');",
+                  "  pm.expect(profile).not.to.have.property('passwordHash');",
+                  "});",
+                  "pm.test('Access grant and HttpOnly cookie', () => {",
+                  "  pm.expect(payload.accessToken).to.be.a('string');",
+                  "  pm.expect(payload.expiresIn).to.be.above(0);",
+                  "  pm.expect(payload).not.to.have.property('refreshToken');",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('HttpOnly');",
+                  "});",
+                  "if (payload.accessToken) pm.environment.set('adminAccessToken', payload.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Select a new isolated demonstration product",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sale runner product\",\n  \"sku\": \"{{saleSku}}\",\n  \"priceMinor\": 12900\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "['Id','ProductId','Start','End','IdempotencyKey','CancelKey'].forEach(k=>pm.environment.unset('flashSale'+k));",
+                  "pm.variables.set('saleSku','FS-'+pm.variables.replaceIn('{{$guid}}').toUpperCase());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(201));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Select a new isolated demonstration product', () => { pm.expect(payload.priceMinor).to.equal(12900); pm.expect(payload.status).to.equal('ACTIVE'); pm.environment.set('flashSaleProductId',payload.id); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Stock the new product",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{saleRequestKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{flashSaleProductId}}/adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{flashSaleProductId}}",
+                "adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"STOCK_IN\",\n  \"quantity\": 10,\n  \"reason\": \"New sale runner fixture\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('saleRequestKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(201));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Stock the new product', () => { pm.expect(payload.balanceBefore.available).to.equal(0); pm.expect(payload.balanceAfter.available).to.equal(10); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Check initial general stock",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{flashSaleProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{flashSaleProductId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Check initial general stock', () => { pm.expect(payload.productId).to.equal(get('ProductId')); pm.expect(payload.available).to.equal(10); pm.expect(payload.reserved+payload.sold).to.equal(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create scheduled flash sale",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{flashSaleIdempotencyKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/flash-sales",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "flash-sales"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{flashSaleProductId}}\",\n  \"name\": \"Runner special\",\n  \"description\": \"Isolated promotion\",\n  \"salePriceMinor\": {{flashSalePriceMinor}},\n  \"allocatedQuantity\": {{flashSaleQuantity}},\n  \"startsAt\": \"{{flashSaleStart}}\",\n  \"endsAt\": \"{{flashSaleEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = Date.now();",
+                  "pm.environment.set('flashSaleStart',new Date(now+900000).toISOString());",
+                  "pm.environment.set('flashSaleEnd',new Date(now+4500000).toISOString());",
+                  "pm.environment.set('flashSaleIdempotencyKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(201));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Create scheduled flash sale', () => { pm.expect(payload.status).to.equal('SCHEDULED'); pm.expect(payload.available).to.equal(Number(get('Quantity'))); pm.expect(payload.originalPriceMinor).to.equal(12900); pm.expect(payload.salePriceMinor).to.equal(Number(get('PriceMinor'))); pm.environment.set('flashSaleId',payload.id); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verify general allocation",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{flashSaleProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{flashSaleProductId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Verify general allocation', () => { pm.expect(payload.productId).to.equal(get('ProductId')); pm.expect(payload.available).to.equal(10-Number(get('Quantity'))); pm.expect(payload.reserved+payload.sold).to.equal(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get admin sale details",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/flash-sales/{{flashSaleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "flash-sales",
+                "{{flashSaleId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Get admin sale details', () => { pm.expect(payload.id).to.equal(get('Id')); pm.expect(payload.available+payload.reserved+payload.sold+payload.returned).to.equal(payload.allocatedQuantity); pm.expect(payload.settlement).to.equal('OPEN'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin scheduled list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/flash-sales?productId={{flashSaleProductId}}&status=SCHEDULED",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "flash-sales"
+              ],
+              "query": [
+                {
+                  "key": "productId",
+                  "value": "{{flashSaleProductId}}"
+                },
+                {
+                  "key": "status",
+                  "value": "SCHEDULED"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Admin scheduled list', () => { pm.expect(payload.map(s=>s.id)).to.eql([get('Id')]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replay original sale creation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{flashSaleIdempotencyKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/flash-sales",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "flash-sales"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{flashSaleProductId}}\",\n  \"name\": \"Runner special\",\n  \"description\": \"Isolated promotion\",\n  \"salePriceMinor\": {{flashSalePriceMinor}},\n  \"allocatedQuantity\": {{flashSaleQuantity}},\n  \"startsAt\": \"{{flashSaleStart}}\",\n  \"endsAt\": \"{{flashSaleEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(201));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Replay original sale creation', () => { pm.expect(payload.id).to.equal(get('Id')); pm.expect(pm.response.headers.get('Idempotency-Replayed')).to.equal('true'); pm.expect(payload.startsAt).to.equal(get('Start')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replay preserves allocation",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{flashSaleProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{flashSaleProductId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Replay preserves allocation', () => { pm.expect(payload.productId).to.equal(get('ProductId')); pm.expect(payload.available).to.equal(10-Number(get('Quantity'))); pm.expect(payload.reserved+payload.sold).to.equal(0); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "09 — Public Flash Sales",
+      "item": [
+        {
+          "name": "Public upcoming list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/flash-sales?status=SCHEDULED&productId={{flashSaleProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "flash-sales"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "SCHEDULED"
+                },
+                {
+                  "key": "productId",
+                  "value": "{{flashSaleProductId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Public upcoming list', () => { pm.expect(payload.map(s=>s.id)).to.eql([get('Id')]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verify public discount and upcoming visibility",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/flash-sales/{{flashSaleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "flash-sales",
+                "{{flashSaleId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Verify public discount and upcoming visibility', () => { pm.expect(payload).not.to.have.any.keys('createdBy','cancelledBy','reserved','sold','inventoryId','createKey','cancelKey');pm.expect(payload.discountPercent).to.equal(Math.floor(100*(12900-Number(get('PriceMinor')))/12900)); pm.expect(payload.available).to.equal(false); pm.expect(payload.status).to.equal('SCHEDULED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Public active list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/flash-sales?status=ACTIVE&productId={{flashSaleProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "flash-sales"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "ACTIVE"
+                },
+                {
+                  "key": "productId",
+                  "value": "{{flashSaleProductId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Public active list', () => { pm.expect(payload).to.eql([]); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "10 — Flash Sale Negative Tests",
+      "item": [
+        {
+          "name": "Overlapping sale rejected",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{saleRequestKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/flash-sales",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "flash-sales"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{flashSaleProductId}}\",\n  \"name\": \"Runner special\",\n  \"description\": \"Isolated promotion\",\n  \"salePriceMinor\": {{flashSalePriceMinor}},\n  \"allocatedQuantity\": {{flashSaleQuantity}},\n  \"startsAt\": \"{{flashSaleStart}}\",\n  \"endsAt\": \"{{flashSaleEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('saleRequestKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(409));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Overlapping sale rejected', () => { pm.expect(failure.code).to.equal('FLASH_SALE_OVERLAP'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Changed payload with original key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{flashSaleIdempotencyKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/flash-sales",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "flash-sales"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{flashSaleProductId}}\",\n  \"name\": \"Changed\",\n  \"description\": \"Isolated promotion\",\n  \"salePriceMinor\": {{flashSalePriceMinor}},\n  \"allocatedQuantity\": {{flashSaleQuantity}},\n  \"startsAt\": \"{{flashSaleStart}}\",\n  \"endsAt\": \"{{flashSaleEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(409));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Changed payload with original key', () => { pm.expect(failure.code).to.equal('IDEMPOTENCY_CONFLICT'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancel scheduled sale",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{flashSaleCancelKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/flash-sales/{{flashSaleId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "flash-sales",
+                "{{flashSaleId}}",
+                "cancel"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Campaign postponed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('flashSaleCancelKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Cancel scheduled sale', () => { pm.expect(payload.status).to.equal('CANCELLED'); pm.expect(payload.returned).to.equal(Number(get('Quantity'))); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replay cancellation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{flashSaleCancelKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/flash-sales/{{flashSaleId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "flash-sales",
+                "{{flashSaleId}}",
+                "cancel"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Campaign postponed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Replay cancellation', () => { pm.expect(payload.id).to.equal(get('Id')); pm.expect(pm.response.headers.get('Idempotency-Replayed')).to.equal('true'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Returned stock restored once",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{flashSaleProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{flashSaleProductId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Returned stock restored once', () => { pm.expect(payload.productId).to.equal(get('ProductId')); pm.expect(payload.available).to.equal(10); pm.expect(payload.reserved+payload.sold).to.equal(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancelled sale hidden",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/flash-sales/{{flashSaleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "flash-sales",
+                "{{flashSaleId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(404));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Cancelled sale hidden', () => { pm.expect(failure.code).to.equal('FLASH_SALE_NOT_FOUND'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Insufficient supply",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{saleRequestKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/flash-sales",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "flash-sales"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{flashSaleProductId}}\",\n  \"name\": \"Runner special\",\n  \"description\": \"Isolated promotion\",\n  \"salePriceMinor\": {{flashSalePriceMinor}},\n  \"allocatedQuantity\": 11,\n  \"startsAt\": \"{{flashSaleStart}}\",\n  \"endsAt\": \"{{flashSaleEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('saleRequestKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(409));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Insufficient supply', () => { pm.expect(failure.code).to.equal('FLASH_SALE_INSUFFICIENT_STOCK'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Undiscounted price rejected",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{saleRequestKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/flash-sales",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "flash-sales"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{flashSaleProductId}}\",\n  \"name\": \"Runner special\",\n  \"description\": \"Isolated promotion\",\n  \"salePriceMinor\": 12900,\n  \"allocatedQuantity\": {{flashSaleQuantity}},\n  \"startsAt\": \"{{flashSaleStart}}\",\n  \"endsAt\": \"{{flashSaleEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('saleRequestKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(400));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Undiscounted price rejected', () => { pm.expect(failure.code).to.equal('FLASH_SALE_INVALID_PRICE'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid sale timestamps",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{saleRequestKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/flash-sales",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "flash-sales"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{flashSaleProductId}}\",\n  \"name\": \"Runner special\",\n  \"description\": \"Isolated promotion\",\n  \"salePriceMinor\": {{flashSalePriceMinor}},\n  \"allocatedQuantity\": {{flashSaleQuantity}},\n  \"startsAt\": \"{{flashSaleStart}}\",\n  \"endsAt\": \"invalid\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('saleRequestKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(400));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Invalid sale timestamps', () => { pm.expect(failure.code).to.equal('FLASH_SALE_INVALID_TIME_RANGE'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rejections preserve stock",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/inventory/{{flashSaleProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "inventory",
+                "{{flashSaleProductId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Rejections preserve stock', () => { pm.expect(payload.productId).to.equal(get('ProductId')); pm.expect(payload.available).to.equal(10); pm.expect(payload.reserved+payload.sold).to.equal(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Flash sale admin logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Logged out', () => pm.expect(payload.loggedOut).to.equal(true));",
+                  "if (payload && payload.loggedOut) pm.environment.unset('adminAccessToken');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Anonymous sale creation denied",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{saleRequestKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/flash-sales",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "flash-sales"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{flashSaleProductId}}\",\n  \"name\": \"Runner special\",\n  \"description\": \"Isolated promotion\",\n  \"salePriceMinor\": {{flashSalePriceMinor}},\n  \"allocatedQuantity\": {{flashSaleQuantity}},\n  \"startsAt\": \"{{flashSaleStart}}\",\n  \"endsAt\": \"{{flashSaleEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('saleRequestKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(401));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Anonymous sale creation denied', () => { pm.expect(failure.code).to.equal('UNAUTHENTICATED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Customer login for sale checks",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{authBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const input = { email: pm.environment.get('email'), password: pm.environment.get('password') };",
+                  "pm.variables.set('authBody', JSON.stringify(input));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const profile = payload.user;",
+                  "pm.test('Safe customer profile', () => {",
+                  "  pm.expect(profile.email).to.equal(pm.environment.get('email').trim().toLowerCase());",
+                  "  pm.expect(profile.role).to.equal('CUSTOMER');",
+                  "  pm.expect(profile).not.to.have.property('passwordHash');",
+                  "});",
+                  "pm.test('Access grant and HttpOnly cookie', () => {",
+                  "  pm.expect(payload.accessToken).to.be.a('string');",
+                  "  pm.expect(payload.expiresIn).to.be.above(0);",
+                  "  pm.expect(payload).not.to.have.property('refreshToken');",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('HttpOnly');",
+                  "});",
+                  "if (payload.accessToken) pm.environment.set('accessToken', payload.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Customer sale creation denied",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{saleRequestKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/flash-sales",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "flash-sales"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{flashSaleProductId}}\",\n  \"name\": \"Runner special\",\n  \"description\": \"Isolated promotion\",\n  \"salePriceMinor\": {{flashSalePriceMinor}},\n  \"allocatedQuantity\": {{flashSaleQuantity}},\n  \"startsAt\": \"{{flashSaleStart}}\",\n  \"endsAt\": \"{{flashSaleEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('saleRequestKey',pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected HTTP status', () => pm.response.to.have.status(403));",
+                  "const { data: payload, error: failure, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "const get = key => pm.environment.get('flashSale' + key);",
+                  "pm.test('Customer sale creation denied', () => { pm.expect(failure.code).to.equal('FORBIDDEN'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "End flash sale checks",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "const { data: payload, requestId } = pm.response.json();",
+                  "pm.test('Request ID matches header', () => pm.expect(requestId).to.equal(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('Logged out', () => pm.expect(payload.loggedOut).to.equal(true));",
+                  "if (payload && payload.loggedOut) pm.environment.unset('accessToken');"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }

@@ -60,6 +60,20 @@ Startup verifies inventory validators and indexes before accepting traffic. Use 
 | `npm run seed:inventory` | Development only, temporary ADMIN_EMAIL, optional repeated `-- --legacy-id=<productId>` for verified old demos |
 | `npm run inventory:reconcile` | Read-only snapshot report, exit 2 on discrepancies |
 
+## Flash sale operations
+
+Use the existing API and replica set. The API starts its own bounded scanner, waits ten seconds between passes and stops on shutdown. No new environment variables, background service or dependencies are required. Startup extends the exact Phase 05 movement validator via collMod and verifies new indexes. For older installations review [database migration](DATABASE.md#flashsales).
+
+| Command from backend | Effect |
+|---|---|
+| `npm run flash-sales:reconcile -- --dry-run` | Preview one lifecycle batch |
+| `npm run flash-sales:reconcile` | Process one batch of due activations and returns |
+| `npm run seed:flash-sales -- --dry-run` | Preview up to three development sale slots |
+| `npm run seed:flash-sales` | Schedule eligible marked demos with temporary ADMIN_EMAIL |
+| `npm run seed:flash-sales -- --short` | One independent 60-second demo, supports an additional --dry-run |
+
+Use [the PowerShell workflow](FLASH_SALES.md) for prerequisites and verification. Inventory reconciliation remains read-only.
+
 ## Troubleshooting
 
 | Symptom | Checks |

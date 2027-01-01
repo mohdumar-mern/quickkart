@@ -78,7 +78,18 @@ export const history = z
   .strictObject({
     ...page,
     ...target,
-    type: z.enum(['STOCK_IN', 'STOCK_OUT', 'RESERVE', 'CANCEL', 'EXPIRE', 'CONFIRM']).optional(),
+    type: z
+      .enum([
+        'STOCK_IN',
+        'STOCK_OUT',
+        'RESERVE',
+        'CANCEL',
+        'EXPIRE',
+        'CONFIRM',
+        'ALLOCATE',
+        'RETURN',
+      ])
+      .optional(),
     from: date.optional(),
     to: date.optional(),
   })

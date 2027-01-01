@@ -29,10 +29,10 @@ Phase 01 covers documentation only. The time boxes are planning estimates for on
 
 ### P0 — Essential MVP
 
-- [ ] First two hours — extend the ledger and reconciliation for sale transfers, implement allocation, window checks, sale-aware archival and availability queries. Test simultaneous allocations.
+- [x] Phase 06 — implement [flash sales](FLASH_SALES.md), paired transfers, price snapshots, protected archival, overlap rejection, cancellation, automatic settlement, recovery and race tests.
 - [ ] Next three hours — create the partial entitlement index and key bindings. Implement atomic reservation, price snapshots, bounded retries and replay. Race multiple clients for one unit.
 - [ ] Next hour — share the guarded confirm, cancel and expire transitions. Cover the decision table including equality and confirmation after sale end.
-- [ ] Final two hours — wire BullMQ delayed jobs, retries, failed-job diagnostics, startup and periodic scans, direct expiration and ended-sale returns. Stop Redis and verify recovery and conservation.
+- [ ] Final two hours — wire BullMQ delayed jobs, retries, failed-job diagnostics, startup and periodic scans, direct order expiration and integration with the sale return scanner. Stop Redis and verify recovery and conservation.
 
 **Exit evidence** — one durable outcome per successful key, one terminal movement per resolved order and passing rollback, contention and recovery tests against real services.
 

@@ -1,5 +1,6 @@
-import { mongo, Types, type Connection, type QueryFilter } from 'mongoose';
+import { mongo, Types, type ClientSession, type Connection, type QueryFilter } from 'mongoose';
 import { AppError } from '../../common/errors/app-error';
+import { checkProductSales, serverTime, type Clock } from '../flash-sales/flash-sale.policy';
 import { transaction } from '../../infrastructure/database/transaction';
 import {
   initializeInventory,
@@ -70,7 +71,7 @@ function conflict() {
   return new AppError(409, 'PRODUCT_CONFLICT', 'Product changed. Reload before retrying.');
 }
 
-export async function createProducts(db: Connection) {
+export async function createProducts(db: Connection, clock: Clock = serverTime) {
   const Product = await productModel(db);
 
   await initializeInventory(db);
@@ -140,16 +141,41 @@ export async function createProducts(db: Connection) {
       images,
       ...changes,
     });
-    const result = await Product.findOneAndUpdate(
-      { _id: id, status: 'ACTIVE', revision: current.revision },
-      { $set: { ...changes, ...searchFields(merged), updatedBy: adminId }, $inc: { revision: 1 } },
-      { returnDocument: 'after', runValidators: true },
-    ).lean();
-    if (!result) {
-      if (await Product.exists({ _id: id, status: 'ARCHIVED' })) throw archived();
-      throw conflict();
-    }
-    return adminProduct(result);
+    let written: AdminProduct | undefined;
+    const write = async (session?: ClientSession) => {
+      if (session) await checkProductSales(db, session, current._id, false, clock());
+      const result = await Product.findOneAndUpdate(
+        { _id: id, status: 'ACTIVE', revision: current.revision },
+        {
+          $set: { ...changes, ...searchFields(merged), updatedBy: adminId },
+          $inc: { revision: 1 },
+        },
+        { returnDocument: 'after', runValidators: true, session },
+      ).lean();
+      if (!result) {
+        if (await Product.exists({ _id: id, status: 'ARCHIVED' }).session(session ?? null))
+          throw archived();
+        throw conflict();
+      }
+      written = adminProduct(result);
+      return written;
+    };
+    return changes.priceMinor !== undefined && changes.priceMinor !== priceMinor
+      ? transaction(db, write, async () => {
+          if (!written) return null;
+          const found = await Product.findOne({
+            _id: id,
+            revision: current.revision + 1,
+            updatedBy: adminId,
+            updatedAt: new Date(written.updatedAt),
+          })
+            .readConcern('majority')
+            .lean();
+          return found && JSON.stringify(adminProduct(found)) === JSON.stringify(written)
+            ? written
+            : null;
+        })
+      : write();
   }
 
   async function transition(
@@ -158,19 +184,34 @@ export async function createProducts(db: Connection) {
     adminId: string,
   ): Promise<AdminProduct> {
     const archive = status === 'ARCHIVED';
-    const result = await Product.findOneAndUpdate(
-      { _id: id, status: archive ? 'ACTIVE' : 'ARCHIVED', revision: { $lt: maxInt } },
-      {
-        $set: { status, archivedAt: archive ? new Date() : null, updatedBy: adminId },
-        $inc: { revision: 1 },
-      },
-      { returnDocument: 'after', runValidators: true },
-    ).lean();
-    if (result) return adminProduct(result);
-    const current = await Product.findById(id).select(adminFields).lean();
-    if (!current) throw missing();
-    if (current.status !== status) throw conflict();
-    return adminProduct(current);
+    const write = async (session?: ClientSession) => {
+      const now = clock();
+      const result = await Product.findOneAndUpdate(
+        { _id: id, status: archive ? 'ACTIVE' : 'ARCHIVED', revision: { $lt: maxInt } },
+        {
+          $set: { status, archivedAt: archive ? now : null, updatedBy: adminId },
+          $inc: { revision: 1 },
+        },
+        { returnDocument: 'after', runValidators: true, session },
+      ).lean();
+      if (result) {
+        if (session) await checkProductSales(db, session, result._id, true, clock());
+        return adminProduct(result);
+      }
+      const current = await Product.findById(id)
+        .session(session ?? null)
+        .select(adminFields)
+        .lean();
+      if (!current) throw missing();
+      if (current.status !== status) throw conflict();
+      return adminProduct(current);
+    };
+    return archive
+      ? transaction(db, write, async () => {
+          const saved = await Product.findOne({ _id: id, status }).readConcern('majority').lean();
+          return saved ? adminProduct(saved) : null;
+        })
+      : write();
   }
 
   async function withAvailability(data: PublicProduct[]) {
